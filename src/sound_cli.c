@@ -3235,27 +3235,30 @@ static int sound_cmd_unpack_cert(const char *in_path, const char *out_json) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "Usage:\n  sound selftest\n  sound verify <arena.flwa|arena.snd> [--json]\n"
-                        "  sound repair <arena.flwa|arena.snd> [seed]\n"
-                        "  sound lift-fir <arena.flwa|arena.snd> <out.fir2> [--repaired [seed]] "
-                        "[--raw-fir]\n"
-                        "  sound lift-policy-fir <arena.flwa|arena.snd> <out.fir2> [--raw-fir]\n"
-                        "  sound pack-arena <in.snd|in.flwa> <out.flwa>\n"
-                        "  sound unpack-arena <in.flwa|in.snd> <out.snd>\n"
-                        "  sound pack-fir <in.fir|in.fir2> <out.fir2>\n"
-                        "  sound unpack-fir <in.fir2|in.fir> <out.fir>\n"
-                        "  sound pack-contract <in.json|in.sndc> <out.sndc>\n"
-                        "  sound unpack-contract <in.sndc> <out.json>\n"
-                        "  sound verify-cert <cert.bin>\n"
-                        "  sound unpack-cert <cert.bin> <out.json>\n"
-                        "  sound classify-<bilattice|sheaf|hohfeld|projection> [--out-json <p>]\n"
-                        "  sound hunt <paradox-min|sheaf-h1|chisholm|norm-trap|aspect-firewall|"
-                        "presup-filter|contract-drift|contract-loophole> [--seed <u64>] "
-                        "[--out-lean <p>] [--out-fir <p>] [--out-json <p>] [--out-cert <p>]\n"
-                        "  sound audit-contract <contract.sndc|contract.json> [--out-lean <p>] "
-                        "[--out-fir <p>] [--out-json <p>] [--out-cert <p>] [--out-receipt <p>]\n");
-        return 1;
+    bool is_help =
+        (argc >= 2 && (sound_cstr_eq(argv[1], "--help") || sound_cstr_eq(argv[1], "-h")));
+    if (argc < 2 || is_help) {
+        fprintf(is_help ? stdout : stderr,
+                "Usage:\n  sound selftest\n  sound verify <arena.flwa|arena.snd> [--json]\n"
+                "  sound repair <arena.flwa|arena.snd> [seed]\n"
+                "  sound lift-fir <arena.flwa|arena.snd> <out.fir2> [--repaired [seed]] "
+                "[--raw-fir]\n"
+                "  sound lift-policy-fir <arena.flwa|arena.snd> <out.fir2> [--raw-fir]\n"
+                "  sound pack-arena <in.snd|in.flwa> <out.flwa>\n"
+                "  sound unpack-arena <in.flwa|in.snd> <out.snd>\n"
+                "  sound pack-fir <in.fir|in.fir2> <out.fir2>\n"
+                "  sound unpack-fir <in.fir2|in.fir> <out.fir>\n"
+                "  sound pack-contract <in.json|in.sndc> <out.sndc>\n"
+                "  sound unpack-contract <in.sndc> <out.json>\n"
+                "  sound verify-cert <cert.bin>\n"
+                "  sound unpack-cert <cert.bin> <out.json>\n"
+                "  sound classify-<bilattice|sheaf|hohfeld|projection> [--out-json <p>]\n"
+                "  sound hunt <paradox-min|sheaf-h1|chisholm|norm-trap|aspect-firewall|"
+                "presup-filter|contract-drift|contract-loophole> [--seed <u64>] "
+                "[--out-lean <p>] [--out-fir <p>] [--out-json <p>] [--out-cert <p>]\n"
+                "  sound audit-contract <contract.sndc|contract.json> [--out-lean <p>] "
+                "[--out-fir <p>] [--out-json <p>] [--out-cert <p>] [--out-receipt <p>]\n");
+        return is_help ? 0 : 1;
     }
     if (sound_cstr_eq(argv[1], "selftest")) {
         return sound_cmd_selftest();
