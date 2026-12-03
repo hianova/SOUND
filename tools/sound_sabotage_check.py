@@ -29,13 +29,12 @@ from pathlib import Path
 
 FLOW_TOOLS_DIR = (
     Path(os.environ.get("FLOW_DIR", str(Path(__file__).resolve().parents[2] / "FLOW"))).resolve()
-    / "sdk"
     / "tools"
 )
 if str(FLOW_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(FLOW_TOOLS_DIR))
 
-from flow_sabotage_runner import FlowMutant, run_sabotage_suite
+from flow_sabotage_runner import FlowMutant, run_domain_sabotage_main
 
 SoundMutant = FlowMutant
 
@@ -658,14 +657,13 @@ def build_sound_mutants() -> list[SoundMutant]:
 
 
 def main() -> int:
-    repo_root = Path(__file__).resolve().parents[1]
-    return run_sabotage_suite(
-        ring0_path=repo_root / "src" / "sound_ring0.c",
-        cli_path=repo_root / "src" / "sound_cli.c",
-        schema_hdr=repo_root / "build" / "sound_schema_abi.h",
-        mutants=build_sound_mutants(),
-        repo_root=repo_root,
+    return run_domain_sabotage_main(
+        "sound",
+        build_sound_mutants(),
+        caller_file=__file__,
         prefix="snd_mut_",
+        expected_total=51,
+        expected_per_category=3,
     )
 
 
