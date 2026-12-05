@@ -203,3 +203,7 @@ verify-all: gate0-lean-theory gate1-lean-schema gate2-ring0-audit gate3-selftest
 	@echo "=== SOUND v3.0.0: ALL 8 VERIFICATION GATES PASSED ==="
 
 verify: verify-all
+
+.PHONY: discover
+discover:
+	python3 ../Discover/tools/fleet_discover_pipeline.py --repo SOUND
