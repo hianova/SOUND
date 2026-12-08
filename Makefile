@@ -42,7 +42,7 @@ INC_HOST := -Iinclude -I$(BUILD) -isystem $(FLOW_DIR)/core -isystem $(FLOW_DIR)/
 
 C_SOURCES := include/sound.h src/sound_ring0.c src/sound_cert.h src/sound_cli.c
 
-.PHONY: all clean fmt verify-all verify experiments \
+.PHONY: all clean fmt verify-all verify \
 	gate0-lean-theory gate1-lean-schema gate2-ring0-audit gate3-selftest \
 	gate4-cli-audit gate5-oracle gate6-sabotage gate7-format
 
@@ -188,15 +188,6 @@ gate7-format:
 	@echo "[Gate 7] Verifying clang-format compliance..."
 	$(CLANG_FORMAT) --dry-run --Werror $(C_SOURCES)
 	@echo "[Gate 7] PASS"
-
-experiments: $(BUILD)/sound
-	@echo "[Experiments] Running 5 pure-theory atlas, orbit & contract-consent experiments..."
-	python3 experiments/bilattice_phase_atlas.py
-	python3 experiments/sheaf_h1_atlas.py
-	python3 experiments/hohfeld_norm_orbits.py
-	python3 experiments/linguistics_projection_atlas.py
-	python3 experiments/contract_informed_consent_audit.py
-	@echo "[Experiments] PASS"
 
 fmt:
 	$(CLANG_FORMAT) -i $(C_SOURCES)
