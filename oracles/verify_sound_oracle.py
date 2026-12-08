@@ -44,6 +44,13 @@ def _find_elan_tool(name: str) -> Path:
 
 
 ROOT = Path(__file__).resolve().parent.parent
+FLOW_SDK_DIR = ROOT.parent / "FLOW" / "sdk"
+if str(FLOW_SDK_DIR) not in sys.path:
+    sys.path.insert(0, str(FLOW_SDK_DIR))
+
+from flow_ingest import FLOW_DATA_ENV_MAGIC  # noqa: E402
+
+FLWA_MAGIC_BYTES = FLOW_DATA_ENV_MAGIC.to_bytes(4, "little")
 BUILD = ROOT / "build"
 SOUND_BIN = BUILD / "sound"
 LEAN = _find_elan_tool("lean")
@@ -80,7 +87,7 @@ def verify_golden_parity() -> None:
         flwa_path = BUILD / "golden" / f"{c['name']}.flwa"
         assert flwa_path.is_file(), f"Missing {flwa_path}"
         flwa_bytes = flwa_path.read_bytes()
-        assert flwa_bytes.startswith(b"FLWA") and len(flwa_bytes) < 16384
+        assert flwa_bytes.startswith(FLWA_MAGIC_BYTES) and len(flwa_bytes) < 16384
         total_flwa_b += len(flwa_bytes)
         total_raw_snd_b += 16384
 
