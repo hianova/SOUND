@@ -1869,12 +1869,15 @@ uint32_t sound_graph_count_classical_models(uint32_t n, const uint8_t atk_to[8])
     if (n == 0U || n > 8U || atk_to == NULL) {
         return UINT32_C(0);
     }
+    static const uint16_t kPow2[9] = {UINT16_C(1),  UINT16_C(2),   UINT16_C(4),
+                                      UINT16_C(8),  UINT16_C(16),  UINT16_C(32),
+                                      UINT16_C(64), UINT16_C(128), UINT16_C(256)};
     uint32_t count = UINT32_C(0);
-    uint32_t limit = UINT32_C(1) << n;
+    uint32_t limit = (uint32_t)kPow2[n];
     for (uint32_t m = 0U; m < limit; m++) {
         bool ok = true;
         for (uint32_t u = 0U; u < n; u++) {
-            bool u_in = ((m >> u) & UINT32_C(1)) != UINT32_C(0);
+            bool u_in = ((m >> (u & UINT32_C(31))) & UINT32_C(1)) != UINT32_C(0);
             bool u_unatk = (((uint32_t)atk_to[u]) & m) == UINT32_C(0);
             if (u_in != u_unatk) {
                 ok = false;
