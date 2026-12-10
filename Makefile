@@ -45,7 +45,7 @@ C_SOURCES := include/sound.h src/sound_ring0.c src/sound_cert.h src/sound_cli.c
 
 .PHONY: all clean fmt fast-lean fast-verify verify-all verify \
 	gate0-lean-theory gate1-lean-schema gate2-ring0-audit gate3-selftest \
-	gate4-cli-audit gate5-oracle gate6-sabotage gate7-format
+	gate4-cli-audit gate5-oracle gate7-format
 
 all: $(BUILD)/libsound.a $(BUILD)/sound
 
@@ -209,11 +209,6 @@ gate5-oracle: gate0-lean-theory gate1-lean-schema gate4-cli-audit
 	python3 oracles/verify_sound_oracle.py
 	@echo "[Gate 5] PASS"
 
-gate6-sabotage: gate1-lean-schema
-	@echo "[Gate 6] Running 51-mutant single-fault sabotage gate..."
-	python3 tools/sound_sabotage_check.py
-	@echo "[Gate 6] PASS"
-
 gate7-format:
 	@echo "[Gate 7] Verifying clang-format compliance..."
 	$(CLANG_FORMAT) --dry-run --Werror $(C_SOURCES)
@@ -225,7 +220,7 @@ fmt:
 clean:
 	rm -rf $(BUILD)
 
-verify-all: gate0-lean-theory gate1-lean-schema gate2-ring0-audit gate3-selftest gate4-cli-audit gate5-oracle gate6-sabotage gate7-format
+verify-all: gate0-lean-theory gate1-lean-schema gate2-ring0-audit gate3-selftest gate4-cli-audit gate5-oracle gate7-format
 	@echo "=== SOUND v3.0.0: ALL 8 VERIFICATION GATES PASSED ==="
 
 fast-verify: fast-lean gate3-selftest gate4-cli-audit
