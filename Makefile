@@ -227,7 +227,3 @@ fast-verify: fast-lean gate3-selftest gate4-cli-audit
 	@echo "=== SOUND v3.0.0 — INCREMENTAL FAST-VERIFY PASSED ==="
 
 verify: verify-all
-
-.PHONY: discover
-discover:
-	python3 ../Discover/tools/fleet_discover_pipeline.py --repo SOUND
