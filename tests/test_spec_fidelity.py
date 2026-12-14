@@ -45,6 +45,7 @@ def _run_intake_cli(
     out_json: Path | None = None,
     out_receipt: Path | None = None,
     strict: bool = False,
+    profile: str = "strict",
 ) -> tuple[int, str, str, dict | None]:
     cmd = [
         sys.executable,
@@ -55,6 +56,8 @@ def _run_intake_cli(
         str(lean_path),
         "--sound-bin",
         str(SOUND_BIN),
+        "--profile",
+        profile,
     ]
     if proposer_path is not None:
         cmd += ["--proposer-json", str(proposer_path)]
@@ -313,6 +316,45 @@ class SpecFidelityTests(unittest.TestCase):
         self.assertNotIn("unsafe", cleaned)
         self.assertNotIn("opaque", cleaned)
         self.assertIn("theorem real_ok : 1 = 1 := rfl", cleaned)
+
+    def test_mathlib_profile_certifies_clean_and_vetoes_escapes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="sound_spec_mathlib_") as td:
+            td_p = Path(td)
+            nl = td_p / "conj.txt"
+            nl.write_text(
+                "See [reference](https://example.org/notes/all.html#id1).\n"
+                "Are there infinitely many natural numbers n such that n >= 1 holds?\n"
+                "Here $n$ denotes a candidate index in the sequence.\n",
+                encoding="utf-8",
+            )
+            lean_clean = td_p / "CleanMathlib.lean"
+            lean_clean.write_text(
+                "theorem conj_646 : Set.Infinite {n : Nat | n >= 1} := by\n"
+                "  exact Set.infinite_Ici 1\n",
+                encoding="utf-8",
+            )
+            j_strict = td_p / "strict.json"
+            rc_s, _, _, d_s = _run_intake_cli(nl, lean_clean, out_json=j_strict, strict=True, profile="strict")
+            self.assertNotEqual(rc_s, 0)
+            self.assertEqual(d_s["verdict"], "VETOED", d_s)
+
+            j_math = td_p / "mathlib.json"
+            rc_m, out_m, err_m, d_m = _run_intake_cli(nl, lean_clean, out_json=j_math, strict=True, profile="mathlib")
+            self.assertEqual(rc_m, 0, f"mathlib clean failed: {out_m}\n{err_m}\n{d_m}")
+            self.assertEqual(d_m["verdict"], "CERTIFIED", d_m)
+            self.assertEqual(d_m["viol_flags"], 0, d_m)
+
+            # Mathlib profile must still fail closed on native_decide / sorry escape hatches
+            lean_esc = td_p / "EscMathlib.lean"
+            lean_esc.write_text(
+                "theorem conj_esc : 1 + 1 = 2 := by native_decide\n",
+                encoding="utf-8",
+            )
+            j_esc = td_p / "esc.json"
+            rc_e, _, _, d_e = _run_intake_cli(nl, lean_esc, out_json=j_esc, strict=True, profile="mathlib")
+            self.assertNotEqual(rc_e, 0)
+            self.assertEqual(d_e["verdict"], "VETOED", d_e)
+            self.assertTrue(d_e["viol_flags"] & VIOL_ESCAPE_HATCH, d_e)
 
 
 if __name__ == "__main__":

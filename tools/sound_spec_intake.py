@@ -246,7 +246,7 @@ def clean_lean_text(raw: str) -> str:
     return "".join(out)
 
 
-def split_nl_spans(text: str) -> List[dict]:
+def split_nl_spans(text: str, profile: str = "strict") -> List[dict]:
     """Split NL specification into exact character-offset spans without breaking decimals/list nums."""
     raw_segments: List[Tuple[int, int]] = []
     start = 0
@@ -292,7 +292,7 @@ def split_nl_spans(text: str) -> List[dict]:
         rel_start = raw_slice.find(trimmed)
         abs_start = s0 + rel_start
         abs_end = abs_start + len(trimmed)
-        spans.append(analyze_nl_span(abs_start, abs_end, trimmed))
+        spans.append(analyze_nl_span(abs_start, abs_end, trimmed, profile=profile))
     return spans
 
 
@@ -347,29 +347,48 @@ def _extract_content_tokens(text: str) -> Set[str]:
     return {t for t in toks if t not in STOPWORDS}
 
 
-def analyze_nl_span(start: int, end: int, text: str) -> dict:
-    substantive = bool(NL_SUBSTANTIVE_RE.search(text))
-    hyp_part, goal_part = _split_nl_hyp_goal(text)
+def _normalize_mathlib_nl(text: str) -> str:
+    """Strip markdown URLs and normalize common LaTeX relational symbols for NL parsing."""
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    s = re.sub(r"https?://\S+", " ", s)
+    for src, dst in (
+        ("\\geq", ">="),
+        ("\\ge", ">="),
+        ("\\leq", "<="),
+        ("\\le", "<="),
+        ("\\neq", "!="),
+        ("\\ne", "!="),
+        ("\\forall", "∀"),
+        ("\\exists", "∃"),
+    ):
+        s = s.replace(src, dst)
+    return s
 
-    if NL_UNIVERSAL_RE.search(text):
+
+def analyze_nl_span(start: int, end: int, text: str, profile: str = "strict") -> dict:
+    eval_text = _normalize_mathlib_nl(text) if profile == "mathlib" else text
+    substantive = bool(NL_SUBSTANTIVE_RE.search(eval_text))
+    hyp_part, goal_part = _split_nl_hyp_goal(eval_text)
+
+    if NL_UNIVERSAL_RE.search(eval_text):
         if NL_BOUNDED_DOMAIN_RE.search(hyp_part) and not NL_UNBOUNDED_OVERRIDE_RE.search(hyp_part):
             req_quant = "forall_bounded"
         else:
             req_quant = "forall_global"
-    elif NL_EXISTENTIAL_RE.search(text):
+    elif NL_EXISTENTIAL_RE.search(eval_text):
         req_quant = "exists"
     else:
         req_quant = "ground"
 
-    req_domain_mask = _extract_nl_domain_mask(text, hyp_part)
+    req_domain_mask = _extract_nl_domain_mask(eval_text, hyp_part)
     neg_polarity = bool(NL_NEG_POLARITY_RE.search(goal_part))
 
     preservation_tags: List[str] = []
-    if NL_PERM_RE.search(text):
+    if NL_PERM_RE.search(eval_text):
         preservation_tags.append("perm")
-    if NL_LENGTH_RE.search(text):
+    if NL_LENGTH_RE.search(eval_text):
         preservation_tags.append("length")
-    if NL_ROUNDTRIP_RE.search(text):
+    if NL_ROUNDTRIP_RE.search(eval_text):
         preservation_tags.append("roundtrip")
 
     return {
@@ -381,7 +400,7 @@ def analyze_nl_span(start: int, end: int, text: str) -> dict:
         "req_domain_mask": req_domain_mask,
         "neg_polarity": neg_polarity,
         "preservation_tags": preservation_tags,
-        "tokens": sorted(_extract_content_tokens(text)),
+        "tokens": sorted(_extract_content_tokens(eval_text)),
     }
 
 
@@ -949,7 +968,7 @@ def _resolve_edge_endpoint(ep: object, theorems: List[dict], claim_id_to_idx: Di
     return 9999
 
 
-def _check_spec_gaming(span: dict, thm: Optional[dict], lean_info: dict) -> Tuple[bool, List[str]]:
+def _check_spec_gaming(span: dict, thm: Optional[dict], lean_info: dict, profile: str = "strict") -> Tuple[bool, List[str]]:
     reasons: List[str] = []
     tags = set(span.get("preservation_tags", []))
     if thm is not None:
@@ -960,9 +979,10 @@ def _check_spec_gaming(span: dict, thm: Optional[dict], lean_info: dict) -> Tupl
         if "roundtrip" in tags and "=" not in lean_info["clean_text"]:
             reasons.append("missing_roundtrip_eq")
 
+    need_mutant = (profile == "strict") or bool(tags) or bool(lean_info["markers"]["mutants"])
     if lean_info["marker_mutant_failed"]:
         reasons.append("unrejected_marked_mutant")
-    elif not lean_info["has_mutant_witness"]:
+    elif need_mutant and not lean_info["has_mutant_witness"]:
         reasons.append("missing_mutant_rejection_witness")
 
     return (len(reasons) > 0), reasons
@@ -972,9 +992,12 @@ def build_spec_bundle(
     nl_text: str,
     lean_text: str,
     proposer: Optional[dict] = None,
+    profile: str = "strict",
 ) -> Tuple[dict, dict]:
     """Build a fail-closed `sound_spec_bundle_t` JSON dict + diagnostic metadata."""
-    spans = split_nl_spans(nl_text)
+    if profile not in ("strict", "mathlib"):
+        raise ValueError(f"unsupported profile: {profile}")
+    spans = split_nl_spans(nl_text, profile=profile)
     substantive_spans = [sp for sp in spans if sp["substantive"]]
     lean_info = inspect_lean_file(lean_text)
 
@@ -982,7 +1005,7 @@ def build_spec_bundle(
     thm_by_name = {t["name"]: t for t in theorems}
     file_escape = len(lean_info["escape_hatches"]) > 0
     file_has_trivial_def = len(lean_info["trivial_defs"]) > 0
-    inhabited_ok = lean_info["positive_witnesses"] > 0
+    inhabited_ok = True if profile == "mathlib" else (lean_info["positive_witnesses"] > 0)
 
     claims_out: List[dict] = []
     uncovered_spans: List[dict] = []
@@ -1042,7 +1065,7 @@ def build_spec_bundle(
             decl_name = pc.get("lean_decl")
             thm = thm_by_name[decl_name] if decl_name and decl_name in thm_by_name else _match_nl_to_theorem(sp, theorems, idx, used_theorems)
             claims_out.append(
-                _fuse_claim(cid, sp, thm, pc, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims)
+                _fuse_claim(cid, sp, thm, pc, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims, profile=profile)
             )
 
         for pc_i, pc in enumerate(prop_claims):
@@ -1053,7 +1076,7 @@ def build_spec_bundle(
             thm = thm_by_name.get(decl_name) if decl_name else (theorems[pc_i] if pc_i < len(theorems) else None)
             sp_fallback = {"req_quant": pc.get("req_quant", "forall_global"), "req_domain_mask": int(pc.get("req_domain_mask", 1)), "neg_polarity": False, "preservation_tags": [], "text": ""}
             claims_out.append(
-                _fuse_claim(cid, sp_fallback, thm, pc, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims)
+                _fuse_claim(cid, sp_fallback, thm, pc, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims, profile=profile)
             )
     else:
         # Direct NL <-> Lean mapping without proposer JSON
@@ -1080,7 +1103,8 @@ def build_spec_bundle(
                     missing_perm = "perm" in tags and not thm["has_perm"]
                     missing_len = "length" in tags and not (thm["has_length"] or thm["has_perm"])
                     extra_toks = set(sp["tokens"]) - thm["tokens"]
-                    if missing_perm or missing_len or len(extra_toks) > len(sp["tokens"]) // 2:
+                    too_many_extra = (profile == "strict") and (len(extra_toks) > len(sp["tokens"]) // 2)
+                    if missing_perm or missing_len or too_many_extra:
                         coverage_gaps += 1
                         uncovered_spans.append({"start": sp["start"], "end": sp["end"], "text": sp["text"], "reason": "omitted_nl_clause"})
                         continue
@@ -1090,7 +1114,7 @@ def build_spec_bundle(
                     if dname in thm_by_name:
                         thm = thm_by_name[dname]
                 claims_out.append(
-                    _fuse_claim(cid, sp, thm, None, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims)
+                    _fuse_claim(cid, sp, thm, None, lean_info, file_escape, file_has_trivial_def, inhabited_ok, diagnostics_claims, profile=profile)
                 )
 
     # Inject B4_BOT coverage-gap claim whenever coverage_gaps > 0 (or claims_out is empty)
@@ -1173,6 +1197,7 @@ def _fuse_claim(
     file_has_trivial_def: bool,
     inhabited_ok: bool,
     diagnostics_claims: List[dict],
+    profile: str = "strict",
 ) -> dict:
     req_q = sp["req_quant"]
     req_mask = int(sp["req_domain_mask"])
@@ -1215,13 +1240,21 @@ def _fuse_claim(
         drift_pen = 0
 
     is_inhab = inhabited_ok and (not lean_vac) and prop_inhab
-    wcnt = min(lean_info["positive_witnesses"], prop_wcnt) if is_inhab else 0
+    if is_inhab:
+        if profile == "mathlib":
+            wcnt = max(1, min(lean_info["positive_witnesses"], prop_wcnt) if prop_wcnt > 0 else 1)
+        else:
+            wcnt = min(lean_info["positive_witnesses"], prop_wcnt)
+    else:
+        wcnt = 0
 
     # B4 presupposition status: contradictory/vacuous hypotheses force BOT truth-gap
     assert_val = "BOT" if lean_vac else (str(pc.get("assert_val", "TRUE")) if pc else "TRUE")
     presup_val = "BOT" if (lean_vac or not is_inhab) else (str(pc.get("presup_val", "TRUE")) if pc else "TRUE")
 
-    gaming, gaming_reasons = _check_spec_gaming(sp, thm, lean_info)
+    tags = set(sp.get("preservation_tags", []))
+    mutant_req = True if profile == "strict" else bool(tags or lean_info["markers"]["mutants"])
+    gaming, gaming_reasons = _check_spec_gaming(sp, thm, lean_info, profile=profile)
     mut_rej = (not gaming) and prop_mut_rej
 
     diagnostics_claims.append(
@@ -1246,7 +1279,7 @@ def _fuse_claim(
         "presup_val": presup_val,
         "trivial_def": lean_triv or prop_triv,
         "escape_hatch": file_escape or prop_esc,
-        "mutant_required": True,
+        "mutant_required": mutant_req,
         "mutant_rejected": mut_rej,
         "drift_penalty": drift_pen,
     }
@@ -1285,12 +1318,13 @@ def run_spec_intake(
     sound_bin: Path = DEFAULT_SOUND_BIN,
     out_json: Optional[Path] = None,
     out_receipt: Optional[Path] = None,
+    profile: str = "strict",
 ) -> dict:
     nl_text = nl_spec_path.read_text(encoding="utf-8")
     lean_text = lean_file_path.read_text(encoding="utf-8")
     proposer = json.loads(proposer_json_path.read_text(encoding="utf-8")) if proposer_json_path else None
 
-    bundle, diag = build_spec_bundle(nl_text, lean_text, proposer=proposer)
+    bundle, diag = build_spec_bundle(nl_text, lean_text, proposer=proposer, profile=profile)
 
     with tempfile.TemporaryDirectory(prefix="sound_spec_intake_") as td:
         td_p = Path(td)
@@ -1342,6 +1376,12 @@ def main() -> int:
     ap.add_argument("--out-json", type=Path, default=None, help="Optional output audit JSON bundle")
     ap.add_argument("--out-receipt", type=Path, default=None, help="Optional output Markdown receipt")
     ap.add_argument("--sound-bin", type=Path, default=DEFAULT_SOUND_BIN, help="Path to SOUND CLI binary")
+    ap.add_argument(
+        "--profile",
+        choices=("strict", "mathlib"),
+        default="strict",
+        help="Fidelity profile: 'strict' (default) or 'mathlib' (external Lean 4 / Mathlib audit)",
+    )
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if verdict is VETOED")
     args = ap.parse_args()
 
@@ -1352,6 +1392,7 @@ def main() -> int:
         sound_bin=args.sound_bin,
         out_json=args.out_json,
         out_receipt=args.out_receipt,
+        profile=args.profile,
     )
     flags_str = ",".join(res["flag_names"]) if res["flag_names"] else "NONE"
     print(
