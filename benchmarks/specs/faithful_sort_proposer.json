@@ -1,0 +1,31 @@
+{
+  "seed": "0x534f554e445f3630",
+  "claims": [
+    {
+      "claim_id": 1,
+      "source_span": [0, 86],
+      "lean_decl": "mySort_sorted",
+      "req_quant": "forall_global",
+      "formal_quant": "forall_global",
+      "inhabited": true,
+      "witness_count": 1,
+      "assert_val": "TRUE",
+      "presup_val": "TRUE",
+      "mutant_required": true,
+      "mutant_rejected": true
+    },
+    {
+      "claim_id": 2,
+      "source_span": [87, 200],
+      "lean_decl": "mySort_perm_length",
+      "req_quant": "forall_global",
+      "formal_quant": "forall_global",
+      "inhabited": true,
+      "witness_count": 1,
+      "assert_val": "TRUE",
+      "presup_val": "TRUE",
+      "mutant_required": true,
+      "mutant_rejected": true
+    }
+  ]
+}

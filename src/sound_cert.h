@@ -2131,4 +2131,144 @@ static inline bool sound_cert_emit_hunt_cert_file(sound_hunt_mode_t mode, const 
     return flow_ir_write_bytes_file(path, buf, len);
 }
 
+/* ============================================================================
+ * 9. Pillar 6: `spec-fidelity` JSON & Markdown Receipt Emitters
+ * ============================================================================ */
+
+static inline bool sound_cert_write_spec_json_fp(const sound_spec_bundle_t *bundle,
+                                                 const sound_spec_audit_t *audit, FILE *fp) {
+    if (bundle == NULL || audit == NULL || fp == NULL) {
+        return false;
+    }
+    uint32_t n = bundle->num_claims;
+    if (n > SOUND_SPEC_MAX_CLAIMS) {
+        n = SOUND_SPEC_MAX_CLAIMS;
+    }
+    uint32_t nv = audit->num_violating_claims;
+    if (nv > SOUND_SPEC_MAX_CLAIMS) {
+        nv = SOUND_SPEC_MAX_CLAIMS;
+    }
+    fprintf(fp, "{\n");
+    fprintf(fp, "  \"mode\": \"spec-fidelity\",\n");
+    fprintf(fp, "  \"seed\": \"0x%016llx\",\n", (unsigned long long)bundle->seed);
+    fprintf(fp, "  \"certified\": %u,\n", (unsigned)audit->certified);
+    fprintf(fp, "  \"verdict\": \"%s\",\n",
+            (audit->certified != UINT32_C(0)) ? "CERTIFIED" : "VETOED");
+    fprintf(fp, "  \"viol_flags\": %u,\n", (unsigned)audit->viol_flags);
+    fprintf(fp, "  \"num_claims\": %u,\n", (unsigned)bundle->num_claims);
+    fprintf(fp, "  \"num_edges\": %u,\n", (unsigned)bundle->num_edges);
+    fprintf(fp, "  \"coverage_gaps\": %u,\n", (unsigned)bundle->coverage_gaps);
+    fprintf(fp, "  \"max_allowed_drift\": %u,\n", (unsigned)bundle->max_allowed_drift);
+    fprintf(fp, "  \"num_violating_claims\": %u,\n", (unsigned)audit->num_violating_claims);
+    fprintf(fp, "  \"sheaf_h1_obstructed\": %u,\n", (unsigned)audit->sheaf_h1_obstructed);
+    fprintf(fp, "  \"num_obstructed_edges\": %u,\n", (unsigned)audit->num_obstructed_edges);
+    fprintf(fp, "  \"worst_drift\": %llu,\n", (unsigned long long)audit->worst_drift);
+    fprintf(fp, "  \"violating_claim_ids\": [");
+    for (uint32_t i = 0U; i < nv; i++) {
+        fprintf(fp, "%s%u", (i == 0U) ? "" : ", ", (unsigned)audit->violating_claim_ids[i]);
+    }
+    fprintf(fp, "],\n");
+    fprintf(fp, "  \"claim_viol_masks\": [");
+    for (uint32_t i = 0U; i < n; i++) {
+        fprintf(fp, "%s%u", (i == 0U) ? "" : ", ", (unsigned)audit->claim_viol_masks[i]);
+    }
+    fprintf(fp, "],\n");
+    fprintf(fp, "  \"merkle\": \"0x%016llx\"\n", (unsigned long long)audit->merkle);
+    fprintf(fp, "}\n");
+    return ferror(fp) == 0;
+}
+
+static inline bool sound_cert_emit_spec_json(const sound_spec_bundle_t *bundle,
+                                             const sound_spec_audit_t *audit, const char *path) {
+    if (bundle == NULL || audit == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    bool ok = sound_cert_write_spec_json_fp(bundle, audit, fp);
+    int cls = fclose(fp);
+    return ok && (cls == 0);
+}
+
+static inline bool sound_cert_emit_spec_receipt(const sound_spec_bundle_t *bundle,
+                                                const sound_spec_audit_t *audit, const char *path) {
+    if (bundle == NULL || audit == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    uint32_t n = bundle->num_claims;
+    if (n > SOUND_SPEC_MAX_CLAIMS) {
+        n = SOUND_SPEC_MAX_CLAIMS;
+    }
+    fprintf(fp, "# SOUND Specification Fidelity Receipt\n\n");
+    fprintf(fp, "- **Verdict**: `%s` (`merkle=0x%016llx`, `viol_flags=0x%03x`)\n",
+            (audit->certified != UINT32_C(0)) ? "CERTIFIED — SPECIFICATION FAITHFUL"
+                                              : "VETOED — SPECIFICATION DRIFT",
+            (unsigned long long)audit->merkle, (unsigned)audit->viol_flags);
+    fprintf(fp, "- **Claims**: `%u` | **Edges**: `%u` | **Worst Drift**: `%llu` (cap `%u`)\n",
+            (unsigned)bundle->num_claims, (unsigned)bundle->num_edges,
+            (unsigned long long)audit->worst_drift, (unsigned)bundle->max_allowed_drift);
+    fprintf(fp,
+            "- **Sheaf H^1 Obstructed**: `%u` (`%u` obstructed edges) | **Coverage Gaps**: `%u`\n",
+            (unsigned)audit->sheaf_h1_obstructed, (unsigned)audit->num_obstructed_edges,
+            (unsigned)bundle->coverage_gaps);
+    if (audit->certified != UINT32_C(0)) {
+        fprintf(fp,
+                "\nAll `%u` formal claims satisfy quantifier preservation, domain subsumption, "
+                "polarity, inhabitance, B4 presupposition truth, mutant discrimination, and Z4 "
+                "sheaf coherence.\n",
+                (unsigned)bundle->num_claims);
+    } else {
+        fprintf(fp, "\n## Detected Specification Drift Vectors\n\n");
+        for (uint32_t i = 0U; i < n; i++) {
+            uint32_t vm = audit->claim_viol_masks[i];
+            if (vm == UINT32_C(0)) {
+                continue;
+            }
+            fprintf(fp, "- **Claim #%u**: flags=`0x%03x`", (unsigned)bundle->claims[i].claim_id,
+                    (unsigned)vm);
+            if ((vm & (uint32_t)SOUND_SPECVIOL_QUANTIFIER_DRIFT) != 0U) {
+                fprintf(fp, " [quantifier_drift]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_DOMAIN_SHRINK) != 0U) {
+                fprintf(fp, " [domain_shrink]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_POLARITY_FLIP) != 0U) {
+                fprintf(fp, " [polarity_flip]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_UNINHABITED_HYP) != 0U) {
+                fprintf(fp, " [uninhabited_hyp]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_PRESUP_GAP) != 0U) {
+                fprintf(fp, " [presup_gap]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_TRIVIAL_DEF) != 0U) {
+                fprintf(fp, " [trivial_def]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_ESCAPE_HATCH) != 0U) {
+                fprintf(fp, " [escape_hatch]");
+            }
+            if ((vm & (uint32_t)SOUND_SPECVIOL_SPEC_GAMING) != 0U) {
+                fprintf(fp, " [spec_gaming]");
+            }
+            fprintf(fp, "\n");
+        }
+        if ((audit->viol_flags & (uint32_t)SOUND_SPECVIOL_SHEAF_H1_DRIFT) != 0U) {
+            fprintf(fp, "- **Sheaf H^1 != 0**: Cross-lemma Z4 semantic shift holonomy mismatch.\n");
+        }
+        if ((audit->viol_flags & (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP) != 0U) {
+            fprintf(fp, "- **Coverage Gap**: `%u` natural-language span(s) uncovered or dropped.\n",
+                    (unsigned)bundle->coverage_gaps);
+        }
+    }
+    int err = ferror(fp);
+    int cls = fclose(fp);
+    return (err == 0) && (cls == 0);
+}
+
 #endif /* SOUND_CERT_H */

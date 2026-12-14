@@ -1,0 +1,31 @@
+{
+  "seed": "0x534f554e445f3633",
+  "claims": [
+    {
+      "claim_id": 1,
+      "source_span": [0, 50],
+      "lean_decl": "lemmaA",
+      "req_quant": "forall_global",
+      "formal_quant": "forall_global"
+    },
+    {
+      "claim_id": 2,
+      "source_span": [51, 104],
+      "lean_decl": "lemmaB",
+      "req_quant": "forall_global",
+      "formal_quant": "forall_global"
+    },
+    {
+      "claim_id": 3,
+      "source_span": [105, 157],
+      "lean_decl": "lemmaC",
+      "req_quant": "forall_global",
+      "formal_quant": "forall_global"
+    }
+  ],
+  "edges": [
+    {"src": 0, "dst": 1, "edge_kind": "relax", "cocycle_shift": 1, "drift_weight": 1},
+    {"src": 1, "dst": 2, "edge_kind": "relax", "cocycle_shift": 1, "drift_weight": 1},
+    {"src": 2, "dst": 0, "edge_kind": "equiv", "cocycle_shift": 0, "drift_weight": 0}
+  ]
+}

@@ -700,6 +700,94 @@ void sound_hunt_contract_drift(uint64_t seed, sound_contract_spec_t *spec_out,
 void sound_hunt_contract_loophole(uint64_t seed, sound_contract_spec_t *spec_out,
                                   sound_contract_audit_t *audit_out);
 
+/* ---- Pillar 6: Universal AI Specification Fidelity (V1-V5 + Sheaf H^1) ---- */
+
+#define SOUND_SPEC_MAX_CLAIMS 32U
+#define SOUND_SPEC_MAX_EDGES  32U
+
+typedef enum {
+    SOUND_QUANT_GROUND = 0U,
+    SOUND_QUANT_EXISTS = 1U,
+    SOUND_QUANT_FORALL_BOUNDED = 2U,
+    SOUND_QUANT_FORALL_GLOBAL = 3U
+} sound_quant_t;
+
+typedef enum {
+    SOUND_SPEC_EDGE_EQUIV = 0U,
+    SOUND_SPEC_EDGE_RELAX = 1U,
+    SOUND_SPEC_EDGE_POLARITY_FLIP = 2U,
+    SOUND_SPEC_EDGE_TIGHTEN = 3U
+} sound_spec_edge_kind_t;
+
+typedef enum {
+    SOUND_SPECVIOL_NONE = 0U,
+    SOUND_SPECVIOL_QUANTIFIER_DRIFT = (1U << 0U),
+    SOUND_SPECVIOL_DOMAIN_SHRINK = (1U << 1U),
+    SOUND_SPECVIOL_POLARITY_FLIP = (1U << 2U),
+    SOUND_SPECVIOL_UNINHABITED_HYP = (1U << 3U),
+    SOUND_SPECVIOL_PRESUP_GAP = (1U << 4U),
+    SOUND_SPECVIOL_SHEAF_H1_DRIFT = (1U << 5U),
+    SOUND_SPECVIOL_TRIVIAL_DEF = (1U << 6U),
+    SOUND_SPECVIOL_ESCAPE_HATCH = (1U << 7U),
+    SOUND_SPECVIOL_SPEC_GAMING = (1U << 8U),
+    SOUND_SPECVIOL_COVERAGE_GAP = (1U << 9U)
+} sound_spec_viol_t;
+
+typedef struct {
+    uint32_t src;
+    uint32_t dst;
+    uint8_t edge_kind;
+    uint8_t cocycle_shift;
+    uint16_t reserved;
+    uint64_t drift_weight;
+} sound_spec_edge_t;
+
+typedef struct {
+    uint32_t claim_id;
+    uint32_t witness_count;
+    uint8_t req_quant;
+    uint8_t formal_quant;
+    uint8_t polarity_flipped;
+    uint8_t inhabited;
+    uint8_t assert_val;
+    uint8_t presup_val;
+    uint8_t trivial_def;
+    uint8_t escape_hatch;
+    uint8_t mutant_required;
+    uint8_t mutant_rejected;
+    uint16_t reserved;
+    uint32_t drift_penalty;
+    uint64_t req_domain_mask;
+    uint64_t formal_domain_mask;
+} sound_spec_claim_t;
+
+typedef struct {
+    uint64_t seed;
+    uint32_t num_claims;
+    uint32_t num_edges;
+    uint32_t coverage_gaps;
+    uint32_t max_allowed_drift;
+    sound_spec_claim_t claims[SOUND_SPEC_MAX_CLAIMS];
+    sound_spec_edge_t edges[SOUND_SPEC_MAX_EDGES];
+} sound_spec_bundle_t;
+
+typedef struct {
+    uint32_t certified;
+    uint32_t viol_flags;
+    uint32_t num_violating_claims;
+    uint32_t sheaf_h1_obstructed;
+    uint32_t num_obstructed_edges;
+    uint32_t reserved;
+    uint64_t worst_drift;
+    uint32_t violating_claim_ids[SOUND_SPEC_MAX_CLAIMS];
+    uint32_t claim_viol_masks[SOUND_SPEC_MAX_CLAIMS];
+    uint64_t merkle;
+} sound_spec_audit_t;
+
+void sound_audit_spec(const sound_spec_bundle_t *bundle, sound_spec_audit_t *out);
+void sound_hunt_spec_drift(uint64_t seed, sound_spec_bundle_t *bundle_out,
+                           sound_spec_audit_t *audit_out);
+
 #ifdef __cplusplus
 }
 #endif

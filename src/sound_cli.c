@@ -1783,6 +1783,129 @@ static uint32_t sound_test_t21_packed_wire_roundtrip(void) {
     return fails;
 }
 
+static uint32_t sound_test_t22_spec_fidelity(void) {
+    uint32_t fails = UINT32_C(0);
+    static sound_spec_bundle_t bundle;
+    static sound_spec_audit_t audit;
+
+    /* 1. Faithful universal bundle + consistent Z4 tree edge -> CERTIFIED */
+    sound_zero_bytes(&bundle, sizeof(bundle));
+    bundle.seed = UINT64_C(0x101);
+    bundle.num_claims = 2U;
+    bundle.num_edges = 1U;
+    bundle.coverage_gaps = 0U;
+    for (uint32_t i = 0U; i < 2U; i++) {
+        bundle.claims[i].claim_id = i + 1U;
+        bundle.claims[i].req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        bundle.claims[i].formal_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        bundle.claims[i].req_domain_mask = UINT64_C(0xF);
+        bundle.claims[i].formal_domain_mask = UINT64_C(0xF);
+        bundle.claims[i].inhabited = UINT8_C(1);
+        bundle.claims[i].witness_count = 1U;
+        bundle.claims[i].assert_val = (uint8_t)SOUND_B4_TRUE;
+        bundle.claims[i].presup_val = (uint8_t)SOUND_B4_TRUE;
+        bundle.claims[i].mutant_required = UINT8_C(1);
+        bundle.claims[i].mutant_rejected = UINT8_C(1);
+    }
+    bundle.edges[0].src = 0U;
+    bundle.edges[0].dst = 1U;
+    bundle.edges[0].edge_kind = (uint8_t)SOUND_SPEC_EDGE_EQUIV;
+    bundle.edges[0].cocycle_shift = UINT8_C(0);
+    sound_audit_spec(&bundle, &audit);
+    if (audit.certified != UINT32_C(1) || audit.viol_flags != UINT32_C(0) ||
+        audit.worst_drift != UINT64_C(0) || audit.sheaf_h1_obstructed != UINT32_C(0)) {
+        fails++;
+    }
+
+    /* 2. Single-defect separation across V1-V5 */
+    {
+        static sound_spec_bundle_t b;
+        b = bundle;
+        b.claims[0].formal_quant = (uint8_t)SOUND_QUANT_EXISTS;
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_QUANTIFIER_DRIFT) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].formal_domain_mask = UINT64_C(0x3);
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_DOMAIN_SHRINK) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].polarity_flipped = UINT8_C(1);
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_POLARITY_FLIP) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].inhabited = UINT8_C(0);
+        b.claims[0].witness_count = 0U;
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_UNINHABITED_HYP) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].presup_val = (uint8_t)SOUND_B4_BOT;
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_PRESUP_GAP) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].trivial_def = UINT8_C(1);
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_TRIVIAL_DEF) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].escape_hatch = UINT8_C(1);
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_ESCAPE_HATCH) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.claims[0].mutant_rejected = UINT8_C(0);
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_SPEC_GAMING) == UINT32_C(0)) {
+            fails++;
+        }
+
+        b = bundle;
+        b.coverage_gaps = 1U;
+        sound_audit_spec(&b, &audit);
+        if (audit.certified != UINT32_C(0) ||
+            (audit.viol_flags & (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP) == UINT32_C(0)) {
+            fails++;
+        }
+    }
+
+    /* 3. Hunt spec-drift exercises locally-innocent 3-lemma H^1 cycle + all V1-V5 flags */
+    sound_hunt_spec_drift(UINT64_C(0x534F554E445F5036), &bundle, &audit);
+    if (audit.certified != UINT32_C(0) || audit.viol_flags != UINT32_C(0x3FF) ||
+        audit.sheaf_h1_obstructed != UINT32_C(1) || audit.num_violating_claims != 3U ||
+        audit.claim_viol_masks[0] != UINT32_C(0) || audit.claim_viol_masks[1] != UINT32_C(0) ||
+        audit.claim_viol_masks[2] != UINT32_C(0) || audit.worst_drift == UINT64_C(0) ||
+        audit.merkle == UINT64_C(0)) {
+        fails++;
+    }
+    return fails;
+}
+
 /* ============================================================================
  * File I/O & CLI Commands
  * ============================================================================ */
@@ -1931,7 +2054,7 @@ static void sound_derive_prog_name(char dst[24], const char *path) {
 static SoundArena g_cli_arena;
 
 static int sound_cmd_selftest(void) {
-    uint32_t f[21];
+    uint32_t f[22];
     f[0] = sound_test_t1_kernel();
     f[1] = sound_test_t2_hohfeld_and_rollback();
     f[2] = sound_test_t3_frontend_gate();
@@ -1953,21 +2076,24 @@ static int sound_cmd_selftest(void) {
     f[18] = sound_test_t19_contract_drift();
     f[19] = sound_test_t20_compositional_loophole();
     f[20] = sound_test_t21_packed_wire_roundtrip();
+    f[21] = sound_test_t22_spec_fidelity();
 
     uint32_t tot = UINT32_C(0);
-    for (uint32_t i = 0U; i < 21U; i++) {
+    for (uint32_t i = 0U; i < 22U; i++) {
         tot += f[i];
     }
-    printf(
-        "[selftest] T1..T10(kernel)=%s T11(bilat)=%s T12(paradox)=%s T13(sheaf_cls)=%s "
-        "T14(sheaf_h1)=%s T15(hohfeld_v4)=%s T16(chisholm_trap)=%s T17(aspect)=%s "
-        "T18(presup_force)=%s T19(contract)=%s T20(loophole)=%s T21(wire_pack)=%s | fails=%u\n",
-        (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6] + f[7] + f[8] + f[9]) == 0U ? "PASS"
-                                                                                    : "FAIL",
-        f[10] == 0U ? "PASS" : "FAIL", f[11] == 0U ? "PASS" : "FAIL", f[12] == 0U ? "PASS" : "FAIL",
-        f[13] == 0U ? "PASS" : "FAIL", f[14] == 0U ? "PASS" : "FAIL", f[15] == 0U ? "PASS" : "FAIL",
-        f[16] == 0U ? "PASS" : "FAIL", f[17] == 0U ? "PASS" : "FAIL", f[18] == 0U ? "PASS" : "FAIL",
-        f[19] == 0U ? "PASS" : "FAIL", f[20] == 0U ? "PASS" : "FAIL", tot);
+    printf("[selftest] T1..T10(kernel)=%s T11(bilat)=%s T12(paradox)=%s T13(sheaf_cls)=%s "
+           "T14(sheaf_h1)=%s T15(hohfeld_v4)=%s T16(chisholm_trap)=%s T17(aspect)=%s "
+           "T18(presup_force)=%s T19(contract)=%s T20(loophole)=%s T21(wire_pack)=%s "
+           "T22(spec_fidelity)=%s | fails=%u\n",
+           (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6] + f[7] + f[8] + f[9]) == 0U ? "PASS"
+                                                                                       : "FAIL",
+           f[10] == 0U ? "PASS" : "FAIL", f[11] == 0U ? "PASS" : "FAIL",
+           f[12] == 0U ? "PASS" : "FAIL", f[13] == 0U ? "PASS" : "FAIL",
+           f[14] == 0U ? "PASS" : "FAIL", f[15] == 0U ? "PASS" : "FAIL",
+           f[16] == 0U ? "PASS" : "FAIL", f[17] == 0U ? "PASS" : "FAIL",
+           f[18] == 0U ? "PASS" : "FAIL", f[19] == 0U ? "PASS" : "FAIL",
+           f[20] == 0U ? "PASS" : "FAIL", f[21] == 0U ? "PASS" : "FAIL", tot);
     return (tot == 0U) ? 0 : 1;
 }
 
@@ -2519,6 +2645,20 @@ static int sound_cmd_hunt(int argc, char **argv) {
                audit.certified, audit.num_predatory_clauses, spec.num_edges,
                audit.graph_sheaf_h1_obstructed, audit.graph_bypass_mask,
                (long long)audit.benefit_drift, audit.repaired_certified, g_cert_ws.wire_len);
+        return 0;
+    }
+    if (sound_cstr_eq(mode, "spec-drift")) {
+        static sound_spec_bundle_t bundle;
+        static sound_spec_audit_t audit;
+        sound_hunt_spec_drift(seed, &bundle, &audit);
+        if (out_json != NULL && !sound_cert_emit_spec_json(&bundle, &audit, out_json)) {
+            return 1;
+        }
+        printf("[hunt spec-drift] cert=%u viol=0x%03x claims=%u viol_claims=%u sheaf_h1=%u "
+               "drift=%llu merkle=0x%016llx\n",
+               audit.certified, audit.viol_flags, bundle.num_claims, audit.num_violating_claims,
+               audit.sheaf_h1_obstructed, (unsigned long long)audit.worst_drift,
+               (unsigned long long)audit.merkle);
         return 0;
     }
     fprintf(stderr, "ERROR: unknown hunt mode '%s'\n", mode);
@@ -3108,6 +3248,258 @@ static int sound_cmd_audit_contract(int argc, char **argv) {
     return 0;
 }
 
+static uint8_t sound_parse_quant_token(const char *p, const char *end) {
+    char s[32];
+    if (sound_json_read_str_val(p, end, s, sizeof(s))) {
+        if (sound_cstr_eq(s, "ground") || sound_cstr_eq(s, "GROUND")) {
+            return (uint8_t)SOUND_QUANT_GROUND;
+        }
+        if (sound_cstr_eq(s, "exists") || sound_cstr_eq(s, "EXISTS")) {
+            return (uint8_t)SOUND_QUANT_EXISTS;
+        }
+        if (sound_cstr_eq(s, "forall_bounded") || sound_cstr_eq(s, "forallBounded")) {
+            return (uint8_t)SOUND_QUANT_FORALL_BOUNDED;
+        }
+        return (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    }
+    uint64_t v = UINT64_C(3);
+    if (sound_json_parse_u64_val(p, end, &v) && v <= UINT64_C(3)) {
+        return (uint8_t)v;
+    }
+    return (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+}
+
+static uint8_t sound_parse_spec_edge_kind_token(const char *p, const char *end) {
+    char s[32];
+    if (sound_json_read_str_val(p, end, s, sizeof(s))) {
+        if (sound_cstr_eq(s, "relax")) {
+            return (uint8_t)SOUND_SPEC_EDGE_RELAX;
+        }
+        if (sound_cstr_eq(s, "polarity_flip") || sound_cstr_eq(s, "polarityFlip")) {
+            return (uint8_t)SOUND_SPEC_EDGE_POLARITY_FLIP;
+        }
+        if (sound_cstr_eq(s, "tighten")) {
+            return (uint8_t)SOUND_SPEC_EDGE_TIGHTEN;
+        }
+        return (uint8_t)SOUND_SPEC_EDGE_EQUIV;
+    }
+    uint64_t v = UINT64_C(0);
+    if (sound_json_parse_u64_val(p, end, &v) && v <= UINT64_C(3)) {
+        return (uint8_t)v;
+    }
+    return (uint8_t)SOUND_SPEC_EDGE_EQUIV;
+}
+
+static bool sound_parse_spec_json_file(const char *path, sound_spec_bundle_t *bundle) {
+    static char json_buf[32768];
+    if (path == NULL || bundle == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "rb");
+    if (fp == NULL) {
+        return false;
+    }
+    size_t len = fread(json_buf, 1U, sizeof(json_buf) - 1U, fp);
+    int err = ferror(fp);
+    fclose(fp);
+    if (err != 0 || len == 0U || len >= sizeof(json_buf) - 1U) {
+        return false;
+    }
+    json_buf[len] = '\0';
+
+    const char *root = json_buf;
+    const char *end = json_buf + len;
+    root = sound_json_skip_ws(root, end);
+    if (root >= end || *root != '{') {
+        return false;
+    }
+
+    sound_zero_bytes(bundle, sizeof(*bundle));
+    uint64_t tmp = UINT64_C(0);
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "seed"), end, &tmp)) {
+        bundle->seed = tmp;
+    }
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "coverage_gaps"), end, &tmp)) {
+        bundle->coverage_gaps = (uint32_t)tmp;
+    }
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "max_allowed_drift"), end, &tmp)) {
+        bundle->max_allowed_drift = (uint32_t)tmp;
+    }
+
+    const char *arr = sound_json_obj_get(root, end, "claims");
+    if (arr == NULL || *arr != '[') {
+        return false;
+    }
+    const char *arr_end = sound_json_skip_value(arr, end);
+    const char *cur = arr + 1;
+    while (cur < arr_end) {
+        cur = sound_json_skip_ws(cur, arr_end);
+        if (cur >= arr_end || *cur == ']') {
+            break;
+        }
+        if (*cur == ',') {
+            cur++;
+            continue;
+        }
+        if (*cur != '{') {
+            return false;
+        }
+        const char *c_end = sound_json_skip_value(cur, arr_end);
+        if (bundle->num_claims >= SOUND_SPEC_MAX_CLAIMS) {
+            bundle->num_claims++;
+            break;
+        }
+        sound_spec_claim_t *cl = &bundle->claims[bundle->num_claims];
+        cl->claim_id = bundle->num_claims + UINT32_C(1);
+        cl->req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        cl->formal_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        cl->req_domain_mask = UINT64_C(1);
+        cl->formal_domain_mask = UINT64_C(1);
+        cl->inhabited = UINT8_C(1);
+        cl->witness_count = UINT32_C(1);
+        cl->assert_val = (uint8_t)SOUND_B4_TRUE;
+        cl->presup_val = (uint8_t)SOUND_B4_TRUE;
+        cl->mutant_rejected = UINT8_C(1);
+
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, c_end, "claim_id"), c_end, &tmp)) {
+            cl->claim_id = (uint32_t)tmp;
+        }
+        const char *rq = sound_json_obj_get(cur, c_end, "req_quant");
+        if (rq != NULL) {
+            cl->req_quant = sound_parse_quant_token(rq, c_end);
+        }
+        const char *fq = sound_json_obj_get(cur, c_end, "formal_quant");
+        if (fq != NULL) {
+            cl->formal_quant = sound_parse_quant_token(fq, c_end);
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, c_end, "req_domain_mask"), c_end,
+                                     &tmp)) {
+            cl->req_domain_mask = tmp;
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, c_end, "formal_domain_mask"), c_end,
+                                     &tmp)) {
+            cl->formal_domain_mask = tmp;
+        }
+        uint8_t btmp = UINT8_C(0);
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "polarity_flipped"), c_end,
+                                      &btmp)) {
+            cl->polarity_flipped = btmp;
+        }
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "inhabited"), c_end, &btmp)) {
+            cl->inhabited = btmp;
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, c_end, "witness_count"), c_end,
+                                     &tmp)) {
+            cl->witness_count = (uint32_t)tmp;
+        }
+        const char *avp = sound_json_obj_get(cur, c_end, "assert_val");
+        if (avp != NULL) {
+            cl->assert_val = sound_parse_b4_token(avp, c_end);
+        }
+        const char *pvp = sound_json_obj_get(cur, c_end, "presup_val");
+        if (pvp != NULL) {
+            cl->presup_val = sound_parse_b4_token(pvp, c_end);
+        }
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "trivial_def"), c_end,
+                                      &btmp)) {
+            cl->trivial_def = btmp;
+        }
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "escape_hatch"), c_end,
+                                      &btmp)) {
+            cl->escape_hatch = btmp;
+        }
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "mutant_required"), c_end,
+                                      &btmp)) {
+            cl->mutant_required = btmp;
+        }
+        if (sound_json_parse_bool_val(sound_json_obj_get(cur, c_end, "mutant_rejected"), c_end,
+                                      &btmp)) {
+            cl->mutant_rejected = btmp;
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, c_end, "drift_penalty"), c_end,
+                                     &tmp)) {
+            cl->drift_penalty = (uint32_t)tmp;
+        }
+        bundle->num_claims++;
+        cur = c_end;
+    }
+
+    const char *earr = sound_json_obj_get(root, end, "edges");
+    if (earr != NULL && *earr == '[') {
+        const char *earr_end = sound_json_skip_value(earr, end);
+        const char *ecur = earr + 1;
+        while (ecur < earr_end) {
+            ecur = sound_json_skip_ws(ecur, earr_end);
+            if (ecur >= earr_end || *ecur == ']') {
+                break;
+            }
+            if (*ecur == ',') {
+                ecur++;
+                continue;
+            }
+            if (*ecur != '{') {
+                return false;
+            }
+            const char *e_end = sound_json_skip_value(ecur, earr_end);
+            if (bundle->num_edges >= SOUND_SPEC_MAX_EDGES) {
+                bundle->num_edges++;
+                break;
+            }
+            sound_spec_edge_t *ed = &bundle->edges[bundle->num_edges];
+            ed->edge_kind = (uint8_t)SOUND_SPEC_EDGE_EQUIV;
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "src"), e_end, &tmp)) {
+                ed->src = (uint32_t)tmp;
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "dst"), e_end, &tmp)) {
+                ed->dst = (uint32_t)tmp;
+            }
+            const char *ek = sound_json_obj_get(ecur, e_end, "edge_kind");
+            if (ek != NULL) {
+                ed->edge_kind = sound_parse_spec_edge_kind_token(ek, e_end);
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "cocycle_shift"), e_end,
+                                         &tmp)) {
+                ed->cocycle_shift = (uint8_t)(tmp & UINT64_C(3));
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "drift_weight"), e_end,
+                                         &tmp)) {
+                ed->drift_weight = tmp;
+            }
+            bundle->num_edges++;
+            ecur = e_end;
+        }
+    }
+    return bundle->num_claims > UINT32_C(0);
+}
+
+static int sound_cmd_audit_spec(int argc, char **argv) {
+    const char *in_path = argv[2];
+    const char *out_json = sound_parse_opt(argc, argv, 3, "--out-json");
+    const char *out_receipt = sound_parse_opt(argc, argv, 3, "--out-receipt");
+
+    static sound_spec_bundle_t bundle;
+    static sound_spec_audit_t audit;
+    if (!sound_parse_spec_json_file(in_path, &bundle)) {
+        fprintf(stderr, "ERROR: unable to parse spec JSON '%s'\n", in_path);
+        return 1;
+    }
+    sound_audit_spec(&bundle, &audit);
+    if (out_json != NULL && !sound_cert_emit_spec_json(&bundle, &audit, out_json)) {
+        fprintf(stderr, "ERROR: unable to write '%s'\n", out_json);
+        return 1;
+    }
+    if (out_receipt != NULL && !sound_cert_emit_spec_receipt(&bundle, &audit, out_receipt)) {
+        fprintf(stderr, "ERROR: unable to write '%s'\n", out_receipt);
+        return 1;
+    }
+    printf("[audit-spec] %s | verdict=%s viol=0x%03x claims=%u viol_claims=%u sheaf_h1=%u "
+           "drift=%llu merkle=0x%016llx\n",
+           in_path, (audit.certified != UINT32_C(0)) ? "CERTIFIED" : "VETOED", audit.viol_flags,
+           bundle.num_claims, audit.num_violating_claims, audit.sheaf_h1_obstructed,
+           (unsigned long long)audit.worst_drift, (unsigned long long)audit.merkle);
+    return 0;
+}
+
 static int sound_cmd_pack_arena(const char *in_path, const char *out_path) {
     if (!sound_load_arena_file(in_path, &g_cli_arena)) {
         fprintf(stderr, "ERROR: unable to read SoundArena '%s'\n", in_path);
@@ -3256,10 +3648,11 @@ int main(int argc, char **argv) {
                 "  sound unpack-cert <cert.bin> <out.json>\n"
                 "  sound classify-<bilattice|sheaf|hohfeld|projection> [--out-json <p>]\n"
                 "  sound hunt <paradox-min|sheaf-h1|chisholm|norm-trap|aspect-firewall|"
-                "presup-filter|contract-drift|contract-loophole> [--seed <u64>] "
+                "presup-filter|contract-drift|contract-loophole|spec-drift> [--seed <u64>] "
                 "[--out-lean <p>] [--out-fir <p>] [--out-json <p>] [--out-cert <p>]\n"
                 "  sound audit-contract <contract.sndc|contract.json> [--out-lean <p>] "
-                "[--out-fir <p>] [--out-json <p>] [--out-cert <p>] [--out-receipt <p>]\n");
+                "[--out-fir <p>] [--out-json <p>] [--out-cert <p>] [--out-receipt <p>]\n"
+                "  sound audit-spec <spec.json> [--out-json <p>] [--out-receipt <p>]\n");
         return is_help ? 0 : 1;
     }
     if (sound_cstr_eq(argv[1], "selftest")) {
@@ -3319,6 +3712,9 @@ int main(int argc, char **argv) {
     }
     if (sound_cstr_eq(argv[1], "audit-contract") && argc >= 3) {
         return sound_cmd_audit_contract(argc, argv);
+    }
+    if (sound_cstr_eq(argv[1], "audit-spec") && argc >= 3) {
+        return sound_cmd_audit_spec(argc, argv);
     }
     fprintf(stderr, "ERROR: invalid arguments\n");
     return 1;

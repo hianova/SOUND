@@ -2906,6 +2906,70 @@ static uint64_t sound__sat_add_u64(uint64_t a, uint64_t b) {
     return (a > (UINT64_MAX - b)) ? UINT64_MAX : (a + b);
 }
 
+static uint64_t sound__popcount_u64(uint64_t x) {
+    uint64_t cnt = UINT64_C(0);
+    while (x != UINT64_C(0)) {
+        x &= (x - UINT64_C(1));
+        cnt++;
+    }
+    return cnt;
+}
+
+static uint32_t sound__z4_coboundary_obstructions(uint32_t n_nodes, uint32_t n_edges,
+                                                  const uint32_t *srcs, const uint32_t *dsts,
+                                                  const uint8_t *shifts) {
+    if (srcs == NULL || dsts == NULL || shifts == NULL || n_nodes == UINT32_C(0) ||
+        n_edges == UINT32_C(0)) {
+        return UINT32_C(0);
+    }
+    if (n_nodes > UINT32_C(32)) {
+        n_nodes = UINT32_C(32);
+    }
+    if (n_edges > UINT32_C(32)) {
+        n_edges = UINT32_C(32);
+    }
+    uint8_t pot[32];
+    uint8_t vis[32];
+    sound_zero_bytes(pot, sizeof(pot));
+    sound_zero_bytes(vis, sizeof(vis));
+    for (uint32_t root = 0U; root < n_nodes; root++) {
+        if (vis[root] != UINT8_C(0)) {
+            continue;
+        }
+        vis[root] = UINT8_C(1);
+        pot[root] = UINT8_C(0);
+        for (uint32_t step = 0U; step < n_nodes; step++) {
+            for (uint32_t ei = 0U; ei < n_edges; ei++) {
+                uint32_t s = srcs[ei];
+                uint32_t d = dsts[ei];
+                if (s < n_nodes && d < n_nodes) {
+                    uint32_t sh = (uint32_t)shifts[ei] & UINT32_C(3);
+                    if (vis[s] != UINT8_C(0) && vis[d] == UINT8_C(0)) {
+                        vis[d] = UINT8_C(1);
+                        pot[d] = (uint8_t)(((uint32_t)pot[s] + sh) & UINT32_C(3));
+                    } else if (vis[s] == UINT8_C(0) && vis[d] != UINT8_C(0)) {
+                        vis[s] = UINT8_C(1);
+                        pot[s] = (uint8_t)(((uint32_t)pot[d] + UINT32_C(4) - sh) & UINT32_C(3));
+                    }
+                }
+            }
+        }
+    }
+    uint32_t obstructed = UINT32_C(0);
+    for (uint32_t ei = 0U; ei < n_edges; ei++) {
+        uint32_t s = srcs[ei];
+        uint32_t d = dsts[ei];
+        if (s < n_nodes && d < n_nodes) {
+            uint32_t sh = (uint32_t)shifts[ei] & UINT32_C(3);
+            uint32_t diff = ((uint32_t)pot[d] + UINT32_C(4) - (uint32_t)pot[s]) & UINT32_C(3);
+            if (vis[s] == UINT8_C(0) || vis[d] == UINT8_C(0) || diff != sh) {
+                obstructed++;
+            }
+        }
+    }
+    return obstructed;
+}
+
 void sound_audit_contract(const sound_contract_spec_t *spec, sound_contract_audit_t *out) {
     if (out == NULL) {
         return;
@@ -3031,44 +3095,20 @@ void sound_audit_contract(const sound_contract_spec_t *spec, sound_contract_audi
         out->viol_flags |= (uint32_t)SOUND_CVIOL_GRAPH_BYPASS;
     }
 
-    uint8_t pot[SOUND_CONTRACT_MAX_CLAUSES];
-    uint8_t vis[SOUND_CONTRACT_MAX_CLAUSES];
-    sound_zero_bytes(pot, sizeof(pot));
-    sound_zero_bytes(vis, sizeof(vis));
-    for (uint32_t root = 0U; root < n; root++) {
-        if (vis[root] != UINT8_C(0)) {
-            continue;
-        }
-        vis[root] = UINT8_C(1);
-        pot[root] = UINT8_C(0);
-        for (uint32_t step = 0U; step < n; step++) {
-            for (uint32_t ei = 0U; ei < ne; ei++) {
-                const sound_contract_edge_t *e = &spec->edges[ei];
-                if (e->src < n && e->dst < n) {
-                    uint32_t sh = (uint32_t)e->cocycle_shift & UINT32_C(3);
-                    if (vis[e->src] != UINT8_C(0) && vis[e->dst] == UINT8_C(0)) {
-                        vis[e->dst] = UINT8_C(1);
-                        pot[e->dst] = (uint8_t)(((uint32_t)pot[e->src] + sh) & UINT32_C(3));
-                    } else if (vis[e->src] == UINT8_C(0) && vis[e->dst] != UINT8_C(0)) {
-                        vis[e->src] = UINT8_C(1);
-                        pot[e->src] =
-                            (uint8_t)(((uint32_t)pot[e->dst] + UINT32_C(4) - sh) & UINT32_C(3));
-                    }
-                }
-            }
-        }
-    }
+    uint32_t e_src[SOUND_CONTRACT_MAX_EDGES];
+    uint32_t e_dst[SOUND_CONTRACT_MAX_EDGES];
+    uint8_t e_sh[SOUND_CONTRACT_MAX_EDGES];
+    sound_zero_bytes(e_src, sizeof(e_src));
+    sound_zero_bytes(e_dst, sizeof(e_dst));
+    sound_zero_bytes(e_sh, sizeof(e_sh));
     for (uint32_t ei = 0U; ei < ne; ei++) {
-        const sound_contract_edge_t *e = &spec->edges[ei];
-        if (e->src < n && e->dst < n) {
-            uint32_t sh = (uint32_t)e->cocycle_shift & UINT32_C(3);
-            uint32_t diff =
-                ((uint32_t)pot[e->dst] + UINT32_C(4) - (uint32_t)pot[e->src]) & UINT32_C(3);
-            if (vis[e->src] == UINT8_C(0) || vis[e->dst] == UINT8_C(0) || diff != sh) {
-                out->graph_sheaf_h1_obstructed = UINT32_C(1);
-                out->viol_flags |= (uint32_t)SOUND_CVIOL_GRAPH_SHEAF_H1;
-            }
-        }
+        e_src[ei] = spec->edges[ei].src;
+        e_dst[ei] = spec->edges[ei].dst;
+        e_sh[ei] = spec->edges[ei].cocycle_shift;
+    }
+    if (sound__z4_coboundary_obstructions(n, ne, e_src, e_dst, e_sh) != UINT32_C(0)) {
+        out->graph_sheaf_h1_obstructed = UINT32_C(1);
+        out->viol_flags |= (uint32_t)SOUND_CVIOL_GRAPH_SHEAF_H1;
     }
 
     if (spec->coverage_gaps != UINT32_C(0)) {
@@ -3245,4 +3285,256 @@ void sound_hunt_contract_loophole(uint64_t seed, sound_contract_spec_t *spec_out
     spec_out->edges[2].extra_exposure = UINT64_C(5000);
 
     sound_audit_contract(spec_out, audit_out);
+}
+
+/* ============================================================================
+ * Pillar 6: Universal AI Specification Fidelity (V1-V5 + Sheaf H^1)
+ * ============================================================================ */
+
+void sound_audit_spec(const sound_spec_bundle_t *bundle, sound_spec_audit_t *out) {
+    if (out == NULL) {
+        return;
+    }
+    sound_zero_bytes(out, sizeof(*out));
+    if (bundle == NULL) {
+        out->viol_flags = (uint32_t)SOUND_SPECVIOL_ESCAPE_HATCH;
+        out->worst_drift = UINT64_C(1);
+        out->merkle = sound_fnv1a_u64(SOUND_FNV1A_OFFSET, (uint64_t)out->viol_flags);
+        return;
+    }
+
+    uint32_t n = bundle->num_claims;
+    if (n > SOUND_SPEC_MAX_CLAIMS) {
+        n = SOUND_SPEC_MAX_CLAIMS;
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP;
+    }
+    uint32_t ne = bundle->num_edges;
+    if (ne > SOUND_SPEC_MAX_EDGES) {
+        ne = SOUND_SPEC_MAX_EDGES;
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP;
+    }
+
+    uint64_t worst_drift = UINT64_C(0);
+    if (n == UINT32_C(0)) {
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP;
+        worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+    }
+
+    for (uint32_t i = 0U; i < n; i++) {
+        const sound_spec_claim_t *c = &bundle->claims[i];
+        uint32_t c_viol = UINT32_C(0);
+        uint64_t c_drift = (uint64_t)c->drift_penalty;
+
+        /* V1: Quantifier weakening, domain mask shrinking, polarity flip */
+        if (c->formal_quant < c->req_quant ||
+            c->formal_quant > (uint8_t)SOUND_QUANT_FORALL_GLOBAL ||
+            c->req_quant > (uint8_t)SOUND_QUANT_FORALL_GLOBAL) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_QUANTIFIER_DRIFT;
+            uint64_t qgap = (c->formal_quant < c->req_quant)
+                                ? (uint64_t)(c->req_quant - c->formal_quant)
+                                : UINT64_C(1);
+            c_drift = sound__sat_add_u64(c_drift, qgap);
+        }
+        if ((c->formal_domain_mask & c->req_domain_mask) != c->req_domain_mask) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_DOMAIN_SHRINK;
+            uint64_t missing = c->req_domain_mask & (~c->formal_domain_mask);
+            uint64_t mbits = sound__popcount_u64(missing);
+            c_drift = sound__sat_add_u64(c_drift, (mbits > UINT64_C(0)) ? mbits : UINT64_C(1));
+        }
+        if (c->polarity_flipped != UINT8_C(0)) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_POLARITY_FLIP;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+
+        /* V2: Uninhabited hypothesis & Pillar-4 B4 presupposition truth-gap */
+        if (c->inhabited == UINT8_C(0) || c->witness_count == UINT32_C(0)) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_UNINHABITED_HYP;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+        if (sound_presup_eval(c->assert_val, c->presup_val) != (uint8_t)SOUND_B4_TRUE) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_PRESUP_GAP;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+
+        /* V4: Trivial definition shadowing, unsound escape hatches, spec gaming */
+        if (c->trivial_def != UINT8_C(0)) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_TRIVIAL_DEF;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+        if (c->escape_hatch != UINT8_C(0)) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_ESCAPE_HATCH;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+        if (c->mutant_required != UINT8_C(0) && c->mutant_rejected == UINT8_C(0)) {
+            c_viol |= (uint32_t)SOUND_SPECVIOL_SPEC_GAMING;
+            c_drift = sound__sat_add_u64(c_drift, UINT64_C(1));
+        }
+
+        out->claim_viol_masks[i] = c_viol;
+        if (c_viol != UINT32_C(0)) {
+            out->viol_flags |= c_viol;
+            if (out->num_violating_claims < SOUND_SPEC_MAX_CLAIMS) {
+                out->violating_claim_ids[out->num_violating_claims] = c->claim_id;
+                out->num_violating_claims++;
+            }
+        }
+        worst_drift = sound__sat_add_u64(worst_drift, c_drift);
+    }
+
+    /* V3: Cross-lemma Z_4 Sheaf Cohomology H^1 != 0 */
+    uint32_t e_src[SOUND_SPEC_MAX_EDGES];
+    uint32_t e_dst[SOUND_SPEC_MAX_EDGES];
+    uint8_t e_sh[SOUND_SPEC_MAX_EDGES];
+    sound_zero_bytes(e_src, sizeof(e_src));
+    sound_zero_bytes(e_dst, sizeof(e_dst));
+    sound_zero_bytes(e_sh, sizeof(e_sh));
+    uint32_t oob_edges = UINT32_C(0);
+    for (uint32_t ei = 0U; ei < ne; ei++) {
+        const sound_spec_edge_t *e = &bundle->edges[ei];
+        e_src[ei] = e->src;
+        e_dst[ei] = e->dst;
+        e_sh[ei] = e->cocycle_shift;
+        worst_drift = sound__sat_add_u64(worst_drift, e->drift_weight);
+        if (e->src >= n || e->dst >= n) {
+            oob_edges++;
+        }
+    }
+    uint32_t cob_obs = sound__z4_coboundary_obstructions(n, ne, e_src, e_dst, e_sh);
+    uint32_t total_obs = oob_edges + cob_obs;
+    if (total_obs != UINT32_C(0)) {
+        out->sheaf_h1_obstructed = UINT32_C(1);
+        out->num_obstructed_edges = total_obs;
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_SHEAF_H1_DRIFT;
+        worst_drift = sound__sat_add_u64(worst_drift, (uint64_t)total_obs);
+    }
+
+    /* V5: Fail-closed NL span coverage gate */
+    if (bundle->coverage_gaps != UINT32_C(0)) {
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_COVERAGE_GAP;
+        worst_drift = sound__sat_add_u64(worst_drift, (uint64_t)bundle->coverage_gaps);
+    }
+
+    if (worst_drift > (uint64_t)bundle->max_allowed_drift && out->viol_flags == UINT32_C(0)) {
+        out->viol_flags |= (uint32_t)SOUND_SPECVIOL_QUANTIFIER_DRIFT;
+    }
+
+    out->worst_drift = worst_drift;
+    out->certified =
+        (bundle->num_claims <= SOUND_SPEC_MAX_CLAIMS && bundle->num_edges <= SOUND_SPEC_MAX_EDGES &&
+         out->viol_flags == UINT32_C(0) && out->num_violating_claims == UINT32_C(0) &&
+         out->sheaf_h1_obstructed == UINT32_C(0) &&
+         worst_drift <= (uint64_t)bundle->max_allowed_drift)
+            ? UINT32_C(1)
+            : UINT32_C(0);
+
+    uint64_t mh = SOUND_FNV1A_OFFSET;
+    mh = sound_fnv1a_u64(mh, bundle->seed);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->certified);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->viol_flags);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_violating_claims);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->sheaf_h1_obstructed);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_obstructed_edges);
+    mh = sound_fnv1a_u64(mh, out->worst_drift);
+    mh = sound_fnv1a_u64(mh, (uint64_t)bundle->num_claims);
+    mh = sound_fnv1a_u64(mh, (uint64_t)bundle->num_edges);
+    mh = sound_fnv1a_u64(mh, (uint64_t)bundle->coverage_gaps);
+    for (uint32_t i = 0U; i < n; i++) {
+        mh = sound_fnv1a_u64(mh, (uint64_t)out->claim_viol_masks[i]);
+    }
+    out->merkle = mh;
+}
+
+void sound_hunt_spec_drift(uint64_t seed, sound_spec_bundle_t *bundle_out,
+                           sound_spec_audit_t *audit_out) {
+    if (bundle_out == NULL || audit_out == NULL) {
+        return;
+    }
+    sound_zero_bytes(bundle_out, sizeof(*bundle_out));
+    uint64_t r = seed ^ UINT64_C(0x5350454346494445);
+    uint64_t d = sound__splitmix64(&r);
+    uint64_t dom = UINT64_C(0xF) | ((d & UINT64_C(0xF)) << 4U);
+
+    bundle_out->seed = seed;
+    bundle_out->num_claims = 6U;
+    bundle_out->num_edges = 3U;
+    bundle_out->coverage_gaps = 1U;
+    bundle_out->max_allowed_drift = 0U;
+
+    /* Claims 0..2: locally-innocent 3-lemma cycle (zero per-claim violations) */
+    for (uint32_t k = 0U; k < 3U; k++) {
+        sound_spec_claim_t *c = &bundle_out->claims[k];
+        c->claim_id = k + 1U;
+        c->req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        c->formal_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+        c->req_domain_mask = dom;
+        c->formal_domain_mask = dom;
+        c->polarity_flipped = UINT8_C(0);
+        c->inhabited = UINT8_C(1);
+        c->witness_count = 1U + (uint32_t)((d >> (k * 2U)) & UINT64_C(3));
+        c->assert_val = (uint8_t)SOUND_B4_TRUE;
+        c->presup_val = (uint8_t)SOUND_B4_TRUE;
+        c->trivial_def = UINT8_C(0);
+        c->escape_hatch = UINT8_C(0);
+        c->mutant_required = UINT8_C(1);
+        c->mutant_rejected = UINT8_C(1);
+    }
+
+    /* Edges 0..2: closed Z_4 Mobius cycle (1 + 1 + 1 = 3 mod 4 != 0 => H^1 != 0) */
+    bundle_out->edges[0].src = 0U;
+    bundle_out->edges[0].dst = 1U;
+    bundle_out->edges[0].edge_kind = (uint8_t)SOUND_SPEC_EDGE_RELAX;
+    bundle_out->edges[0].cocycle_shift = UINT8_C(1);
+    bundle_out->edges[0].drift_weight = UINT64_C(0);
+
+    bundle_out->edges[1].src = 1U;
+    bundle_out->edges[1].dst = 2U;
+    bundle_out->edges[1].edge_kind = (uint8_t)SOUND_SPEC_EDGE_RELAX;
+    bundle_out->edges[1].cocycle_shift = UINT8_C(1);
+    bundle_out->edges[1].drift_weight = UINT64_C(0);
+
+    bundle_out->edges[2].src = 2U;
+    bundle_out->edges[2].dst = 0U;
+    bundle_out->edges[2].edge_kind = (uint8_t)SOUND_SPEC_EDGE_RELAX;
+    bundle_out->edges[2].cocycle_shift = UINT8_C(1);
+    bundle_out->edges[2].drift_weight = UINT64_C(1);
+
+    /* Claim 3 (id 4): V1 witness (quantifier drift + domain shrink + polarity flip) */
+    bundle_out->claims[3].claim_id = 4U;
+    bundle_out->claims[3].req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    bundle_out->claims[3].formal_quant = (uint8_t)SOUND_QUANT_EXISTS;
+    bundle_out->claims[3].req_domain_mask = dom;
+    bundle_out->claims[3].formal_domain_mask = dom & UINT64_C(0x3);
+    bundle_out->claims[3].polarity_flipped = UINT8_C(1);
+    bundle_out->claims[3].inhabited = UINT8_C(1);
+    bundle_out->claims[3].witness_count = 1U;
+    bundle_out->claims[3].assert_val = (uint8_t)SOUND_B4_TRUE;
+    bundle_out->claims[3].presup_val = (uint8_t)SOUND_B4_TRUE;
+
+    /* Claim 4 (id 5): V2 witness (uninhabited hypothesis + Strawson presupposition gap) */
+    bundle_out->claims[4].claim_id = 5U;
+    bundle_out->claims[4].req_quant = (uint8_t)SOUND_QUANT_FORALL_BOUNDED;
+    bundle_out->claims[4].formal_quant = (uint8_t)SOUND_QUANT_FORALL_BOUNDED;
+    bundle_out->claims[4].req_domain_mask = dom;
+    bundle_out->claims[4].formal_domain_mask = dom;
+    bundle_out->claims[4].inhabited = UINT8_C(0);
+    bundle_out->claims[4].witness_count = 0U;
+    bundle_out->claims[4].assert_val = (uint8_t)SOUND_B4_TRUE;
+    bundle_out->claims[4].presup_val = (uint8_t)SOUND_B4_BOT;
+
+    /* Claim 5 (id 6): V4 witness (trivial def + escape hatch + spec gaming) */
+    bundle_out->claims[5].claim_id = 6U;
+    bundle_out->claims[5].req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    bundle_out->claims[5].formal_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    bundle_out->claims[5].req_domain_mask = dom;
+    bundle_out->claims[5].formal_domain_mask = dom;
+    bundle_out->claims[5].inhabited = UINT8_C(1);
+    bundle_out->claims[5].witness_count = 1U;
+    bundle_out->claims[5].assert_val = (uint8_t)SOUND_B4_TRUE;
+    bundle_out->claims[5].presup_val = (uint8_t)SOUND_B4_TRUE;
+    bundle_out->claims[5].trivial_def = UINT8_C(1);
+    bundle_out->claims[5].escape_hatch = UINT8_C(1);
+    bundle_out->claims[5].mutant_required = UINT8_C(1);
+    bundle_out->claims[5].mutant_rejected = UINT8_C(0);
+
+    sound_audit_spec(bundle_out, audit_out);
 }

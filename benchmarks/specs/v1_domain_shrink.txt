@@ -1,0 +1,1 @@
+For all integers x, absBound x must be non-negative.

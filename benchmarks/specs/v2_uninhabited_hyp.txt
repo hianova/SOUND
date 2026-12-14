@@ -1,0 +1,1 @@
+For all positive integers x satisfying the specification bounds, safeStep x must be at least 1.

@@ -1,0 +1,2 @@
+For all lists xs of natural numbers (including empty lists), mySort xs must return a sorted list.
+For all lists xs of natural numbers (including empty lists), mySort xs must preserve the exact length and permutation of elements of xs.

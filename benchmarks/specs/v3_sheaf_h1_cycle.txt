@@ -1,0 +1,3 @@
+For all natural numbers n, lemmaA ensures boundedStep n ≥ n.
+For all natural numbers n, lemmaB ensures normalizedStep n ≥ n.
+For all natural numbers n, lemmaC ensures certifiedStep n ≥ n.

@@ -1,0 +1,1 @@
+For all lists xs of natural numbers (including empty lists), mySort xs must return a sorted permutation of xs and score xs must remain valid.
