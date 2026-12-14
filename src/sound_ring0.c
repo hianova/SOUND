@@ -1310,18 +1310,7 @@ sound_fiber_t sound_chart_glue_verify(const SoundArena *dst, const SoundArena *s
  * FIR1 Lifters (Authority Gate 2,144B & Combinational Policy-Eval Unrolling)
  * ============================================================================ */
 
-typedef struct {
-    uint16_t op_kind[FLOW_IR_MAX_OPS];
-    uint8_t op_nins[FLOW_IR_MAX_OPS];
-    uint8_t val_w1[FLOW_IR_MAX_VALS];
-    uint16_t op_ins[FLOW_IR_MAX_OPS][FLOW_IR_MAX_INS];
-    uint64_t op_p0[FLOW_IR_MAX_OPS];
-    uint32_t num_ops;
-    uint32_t num_consts;
-    uint64_t const_vals[64];
-    uint16_t const_ids[64];
-    bool overflow;
-} sound__pbld_t;
+typedef sound_fir_lift_scratch_t sound__pbld_t;
 
 static uint16_t sound__pbld_op(sound__pbld_t *b, uint16_t kind, uint8_t nins, bool w1, uint16_t i0,
                                uint16_t i1, uint16_t i2, uint64_t p0) {
@@ -1507,8 +1496,9 @@ static uint16_t sound__pbld_gamma(sound__pbld_t *b, const SoundArena *arena, uin
 
 sound_fiber_t sound_lift_policy_eval_to_fir(const SoundArena *arena, const char *prog_name,
                                             uint32_t unroll_alt_steps, uint8_t *out_buf,
-                                            size_t out_cap, size_t *out_len) {
-    if (arena == NULL || out_buf == NULL || out_len == NULL) {
+                                            size_t out_cap, size_t *out_len,
+                                            sound_fir_lift_scratch_t *scratch) {
+    if (arena == NULL || out_buf == NULL || out_len == NULL || scratch == NULL) {
         return SOUND_FIBER_FALLBACK_NULL;
     }
     *out_len = 0U;
@@ -1639,58 +1629,58 @@ sound_fiber_t sound_lift_policy_eval_to_fir(const SoundArena *arena, const char 
         alt_rounds = UINT32_C(4);
     }
 
-    sound__pbld_t b;
-    sound_zero_bytes(&b, sizeof(b));
+    sound__pbld_t *b = scratch;
+    sound_zero_bytes(b, sizeof(*b));
 
-    uint16_t zero_id = sound__pbld_const(&b, UINT64_C(0));
+    uint16_t zero_id = sound__pbld_const(b, UINT64_C(0));
     uint16_t cur_i_id = zero_id;
     uint16_t p_star_id = zero_id;
     uint16_t i_star_id = zero_id;
 
     if (all_attackers == UINT64_C(0) && unroll_alt_steps == UINT32_C(0)) {
-        p_star_id = sound__pbld_gamma(&b, arena, n, node_mask, factual_mask, bind_mask, root_mask,
+        p_star_id = sound__pbld_gamma(b, arena, n, node_mask, factual_mask, bind_mask, root_mask,
                                       plain_bind_mask, der_order, n_der, zero_id, UINT16_C(0), true,
                                       zero_id);
         i_star_id = p_star_id;
     } else {
-        for (uint32_t step = 0U; step < alt_rounds && !b.overflow; step++) {
-            uint16_t p_tmp = sound__pbld_gamma(&b, arena, n, node_mask, factual_mask, bind_mask,
+        for (uint32_t step = 0U; step < alt_rounds && !b->overflow; step++) {
+            uint16_t p_tmp = sound__pbld_gamma(b, arena, n, node_mask, factual_mask, bind_mask,
                                                root_mask, plain_bind_mask, der_order, n_der,
                                                zero_id, UINT16_C(0), (step == 0U), cur_i_id);
-            cur_i_id = sound__pbld_gamma(&b, arena, n, node_mask, factual_mask, bind_mask,
-                                         root_mask, plain_bind_mask, der_order, n_der, zero_id,
-                                         UINT16_C(0), false, p_tmp);
+            cur_i_id = sound__pbld_gamma(b, arena, n, node_mask, factual_mask, bind_mask, root_mask,
+                                         plain_bind_mask, der_order, n_der, zero_id, UINT16_C(0),
+                                         false, p_tmp);
         }
-        if (!b.overflow) {
-            p_star_id = sound__pbld_gamma(&b, arena, n, node_mask, factual_mask, bind_mask,
+        if (!b->overflow) {
+            p_star_id = sound__pbld_gamma(b, arena, n, node_mask, factual_mask, bind_mask,
                                           root_mask, plain_bind_mask, der_order, n_der, zero_id,
                                           UINT16_C(0), false, cur_i_id);
-            i_star_id = sound__pbld_gamma(&b, arena, n, node_mask, factual_mask, bind_mask,
+            i_star_id = sound__pbld_gamma(b, arena, n, node_mask, factual_mask, bind_mask,
                                           root_mask, plain_bind_mask, der_order, n_der, zero_id,
                                           UINT16_C(0), false, p_star_id);
         }
     }
 
-    uint16_t non_pen_id = sound__pbld_const(&b, non_pen);
-    uint16_t pen_id = sound__pbld_const(&b, pen);
-    uint16_t est_id = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, i_star_id,
+    uint16_t non_pen_id = sound__pbld_const(b, non_pen);
+    uint16_t pen_id = sound__pbld_const(b, pen);
+    uint16_t est_id = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, i_star_id,
                                      non_pen_id, UINT16_C(0), UINT64_C(0));
-    uint16_t not_i_id = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_NOT_VEC, UINT8_C(1), false,
+    uint16_t not_i_id = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_NOT_VEC, UINT8_C(1), false,
                                        i_star_id, UINT16_C(0), UINT16_C(0), UINT64_C(0));
-    uint16_t p_min_i = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false,
-                                      p_star_id, not_i_id, UINT16_C(0), UINT64_C(0));
-    uint16_t conf_id = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, p_min_i,
+    uint16_t p_min_i = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, p_star_id,
+                                      not_i_id, UINT16_C(0), UINT64_C(0));
+    uint16_t conf_id = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, p_min_i,
                                       non_pen_id, UINT16_C(0), UINT64_C(0));
-    uint16_t not_p_id = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_NOT_VEC, UINT8_C(1), false,
+    uint16_t not_p_id = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_NOT_VEC, UINT8_C(1), false,
                                        p_star_id, UINT16_C(0), UINT16_C(0), UINT64_C(0));
-    uint16_t def_id = sound__pbld_op(&b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false,
-                                     non_pen_id, not_p_id, UINT16_C(0), UINT64_C(0));
+    uint16_t def_id = sound__pbld_op(b, (uint16_t)FLOW_IR_OP_AND_VEC, UINT8_C(2), false, non_pen_id,
+                                     not_p_id, UINT16_C(0), UINT64_C(0));
 
-    if (b.overflow) {
+    if (b->overflow) {
         return SOUND_FIBER_FALLBACK_BOUNDS;
     }
-    uint32_t num_vals = UINT32_C(1) + b.num_ops;
-    size_t need_bytes = FLOW_IR_WIRE_BYTES(num_vals, 1U, 4U, b.num_ops, 0U);
+    uint32_t num_vals = UINT32_C(1) + b->num_ops;
+    size_t need_bytes = FLOW_IR_WIRE_BYTES(num_vals, 1U, 4U, b->num_ops, 0U);
     if (out_cap < need_bytes) {
         return SOUND_FIBER_FALLBACK_BOUNDS;
     }
@@ -1699,13 +1689,13 @@ sound_fiber_t sound_lift_policy_eval_to_fir(const SoundArena *arena, const char 
         (prog_name != NULL && prog_name[0] != '\0') ? prog_name : "sound_policy_eval";
     flow_ir_wire_zero(out_buf, need_bytes);
     flow_ir_wire_write_header(out_buf, FLOW_IR_MULT_LINEAR, FLOW_IR_FLAG_CLEAN, num_vals,
-                              UINT32_C(1), UINT32_C(4), b.num_ops, UINT32_C(0), effective_name);
+                              UINT32_C(1), UINT32_C(4), b->num_ops, UINT32_C(0), effective_name);
 
     size_t off = FLOW_IR_HEADER_BYTES;
     flow_ir_wire_write_val(out_buf + off, UINT16_C(64), UINT8_C(0), "facts_in");
     off += FLOW_IR_VAL_WIRE_B;
-    for (uint32_t i = 0U; i < b.num_ops; i++) {
-        uint16_t vw = (b.val_w1[1U + i] != UINT8_C(0)) ? UINT16_C(1) : UINT16_C(64);
+    for (uint32_t i = 0U; i < b->num_ops; i++) {
+        uint16_t vw = (b->val_w1[1U + i] != UINT8_C(0)) ? UINT16_C(1) : UINT16_C(64);
         flow_ir_wire_write_val(out_buf + off, vw, UINT8_C(0), "v");
         off += FLOW_IR_VAL_WIRE_B;
     }
@@ -1719,14 +1709,14 @@ sound_fiber_t sound_lift_policy_eval_to_fir(const SoundArena *arena, const char 
     }
     off += FLOW_IR_WIRE_PAD8_U32_BYTES(4U);
 
-    for (uint32_t i = 0U; i < b.num_ops; i++) {
+    for (uint32_t i = 0U; i < b->num_ops; i++) {
         uint32_t ins32[FLOW_IR_MAX_INS];
         for (uint32_t j = 0U; j < FLOW_IR_MAX_INS; j++) {
-            ins32[j] = (uint32_t)b.op_ins[i][j];
+            ins32[j] = (uint32_t)b->op_ins[i][j];
         }
-        flow_ir_wire_write_op(out_buf + off, b.op_kind[i], (uint16_t)b.op_nins[i], UINT32_C(1) + i,
-                              ins32, UINT32_C(0), UINT32_C(0), b.op_p0[i], UINT64_C(0), UINT64_C(0),
-                              UINT64_C(0));
+        flow_ir_wire_write_op(out_buf + off, b->op_kind[i], (uint16_t)b->op_nins[i],
+                              UINT32_C(1) + i, ins32, UINT32_C(0), UINT32_C(0), b->op_p0[i],
+                              UINT64_C(0), UINT64_C(0), UINT64_C(0));
         off += FLOW_IR_OP_WIRE_B;
     }
 

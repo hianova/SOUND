@@ -524,9 +524,23 @@ sound_fiber_t sound_chart_glue_import_keyed(SoundArena *dst, const SoundArena *s
                                             uint64_t k0, uint64_t k1);
 sound_fiber_t sound_chart_glue_verify(const SoundArena *dst, const SoundArena *src);
 
+typedef struct {
+    uint16_t op_kind[FLOW_IR_MAX_OPS];
+    uint8_t op_nins[FLOW_IR_MAX_OPS];
+    uint8_t val_w1[FLOW_IR_MAX_VALS];
+    uint16_t op_ins[FLOW_IR_MAX_OPS][FLOW_IR_MAX_INS];
+    uint64_t op_p0[FLOW_IR_MAX_OPS];
+    uint32_t num_ops;
+    uint32_t num_consts;
+    uint64_t const_vals[64];
+    uint16_t const_ids[64];
+    bool overflow;
+} sound_fir_lift_scratch_t;
+
 sound_fiber_t sound_lift_policy_eval_to_fir(const SoundArena *arena, const char *prog_name,
                                             uint32_t unroll_alt_steps, uint8_t *out_buf,
-                                            size_t out_cap, size_t *out_len);
+                                            size_t out_cap, size_t *out_len,
+                                            sound_fir_lift_scratch_t *scratch);
 sound_fiber_t sound_lift_to_fir(const SoundArena *arena, const char *prog_name, uint32_t fir_flags,
                                 uint8_t *out_buf, size_t out_cap, size_t *out_len);
 

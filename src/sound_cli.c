@@ -9,6 +9,8 @@ typedef struct {
     uint64_t s;
 } sound_rng_t;
 
+static sound_fir_lift_scratch_t g_fir_lift_scratch;
+
 static uint64_t sound_splitmix64(sound_rng_t *rng) {
     uint64_t z = (rng->s += UINT64_C(0x9E3779B97F4A7C15));
     z = (z ^ (z >> 30U)) * UINT64_C(0xBF58476D1CE4E5B9);
@@ -1135,7 +1137,7 @@ static uint32_t sound_test_t10_policy_eval_fir_lift(void) {
     if (sound_policy_seal(&arena, UINT64_C(0x39), UINT64_C(0x06), UINT32_C(0)) !=
             SOUND_FIBER_COMMITTED ||
         sound_lift_policy_eval_to_fir(&arena, "vat_policy_eval", 0U, fir_buf, sizeof(fir_buf),
-                                      &fir_len) != SOUND_FIBER_COMMITTED ||
+                                      &fir_len, &g_fir_lift_scratch) != SOUND_FIBER_COMMITTED ||
         !flow_ir_load_bytes(&prog, fir_buf, fir_len) || !flow_ir_validate(&prog) ||
         !flow_ir_admits_unitary(&prog) || prog.num_inputs != 1U || prog.num_outputs != 4U) {
         return UINT32_C(1);
@@ -1184,7 +1186,7 @@ static uint32_t sound_test_t10_policy_eval_fir_lift(void) {
     if (sound_policy_seal(&arena, UINT64_C(0x19), UINT64_C(0x06), UINT32_C(0)) !=
             SOUND_FIBER_COMMITTED ||
         sound_lift_policy_eval_to_fir(&arena, "cyc_policy_eval", 2U, fir_buf, sizeof(fir_buf),
-                                      &fir_len) != SOUND_FIBER_COMMITTED ||
+                                      &fir_len, &g_fir_lift_scratch) != SOUND_FIBER_COMMITTED ||
         !flow_ir_load_bytes(&prog, fir_buf, fir_len) || !flow_ir_admits_unitary(&prog) ||
         prog.num_inputs != 1U || prog.num_outputs != 4U) {
         return fails + UINT32_C(1);
@@ -2174,7 +2176,7 @@ static int sound_cmd_lift_policy_fir(int argc, char **argv) {
     static uint8_t packed_buf[65536];
     size_t fir_len = 0U;
     rc = sound_lift_policy_eval_to_fir(&g_cli_arena, prog_name, 0U, fir_buf, sizeof(fir_buf),
-                                       &fir_len);
+                                       &fir_len, &g_fir_lift_scratch);
     if (rc != SOUND_FIBER_COMMITTED) {
         fprintf(stderr, "ERROR: lift-policy-fir failed on '%s' (fiber=%u %s)\n", in_path,
                 (unsigned)rc, sound_fiber_name(rc));
