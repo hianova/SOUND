@@ -2271,4 +2271,74 @@ static inline bool sound_cert_emit_spec_receipt(const sound_spec_bundle_t *bundl
     return (err == 0) && (cls == 0);
 }
 
+static inline bool sound_cert_write_video_json_fp(const sound_video_bundle_t *bundle,
+                                                  const sound_video_audit_t *audit, FILE *fp) {
+    if (bundle == NULL || audit == NULL || fp == NULL) {
+        return false;
+    }
+    fprintf(fp, "{\n");
+    fprintf(fp, "  \"verdict\": \"%s\",\n",
+            (audit->certified != UINT32_C(0)) ? "CERTIFIED" : "VETOED");
+    fprintf(fp, "  \"certified\": %s,\n", (audit->certified != UINT32_C(0)) ? "true" : "false");
+    fprintf(fp, "  \"viol_flags\": %u,\n", (unsigned)audit->viol_flags);
+    fprintf(fp, "  \"num_samples\": %u,\n", (unsigned)bundle->num_samples);
+    fprintf(fp, "  \"num_edges\": %u,\n", (unsigned)bundle->num_edges);
+    fprintf(fp, "  \"total_frames\": %u,\n", (unsigned)bundle->total_frames);
+    fprintf(fp, "  \"covered_frames\": %u,\n", (unsigned)bundle->covered_frames);
+    fprintf(fp, "  \"num_transitions\": %u,\n", (unsigned)audit->num_transitions);
+    fprintf(fp, "  \"num_violating_transitions\": %u,\n",
+            (unsigned)audit->num_violating_transitions);
+    fprintf(fp, "  \"num_collisions\": %u,\n", (unsigned)audit->num_collisions);
+    fprintf(fp, "  \"num_ungrounded\": %u,\n", (unsigned)audit->num_ungrounded);
+    fprintf(fp, "  \"sheaf_h1_obstructed\": %u,\n", (unsigned)audit->sheaf_h1_obstructed);
+    fprintf(fp, "  \"num_obstructed_edges\": %u,\n", (unsigned)audit->num_obstructed_edges);
+    fprintf(fp, "  \"worst_drift\": %llu,\n", (unsigned long long)audit->worst_drift);
+    fprintf(fp, "  \"merkle\": \"0x%016llx\"\n", (unsigned long long)audit->merkle);
+    fprintf(fp, "}\n");
+    return ferror(fp) == 0;
+}
+
+static inline bool sound_cert_emit_video_json(const sound_video_bundle_t *bundle,
+                                              const sound_video_audit_t *audit, const char *path) {
+    if (bundle == NULL || audit == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    bool ok = sound_cert_write_video_json_fp(bundle, audit, fp);
+    int cls = fclose(fp);
+    return ok && (cls == 0);
+}
+
+static inline bool sound_cert_emit_video_receipt(const sound_video_bundle_t *bundle,
+                                                 const sound_video_audit_t *audit,
+                                                 const char *path) {
+    if (bundle == NULL || audit == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    fprintf(fp, "# SOUND Video-to-Lean Fidelity Receipt\n\n");
+    fprintf(fp, "- **Verdict**: `%s` (`merkle=0x%016llx`, `viol_flags=0x%03x`)\n",
+            (audit->certified != UINT32_C(0)) ? "CERTIFIED — VIDEO FAITHFUL"
+                                              : "VETOED — VIDEO DRIFT",
+            (unsigned long long)audit->merkle, (unsigned)audit->viol_flags);
+    fprintf(fp, "- **Samples**: `%u` | **Frames Covered**: `%u / %u` | **Edges**: `%u`\n",
+            (unsigned)bundle->num_samples, (unsigned)bundle->covered_frames,
+            (unsigned)bundle->total_frames, (unsigned)bundle->num_edges);
+    fprintf(fp,
+            "- **Transitions**: `%u` (`%u` bad) | **Collisions**: `%u` | **Ungrounded**: `%u` | "
+            "**Sheaf H^1 Obstructed**: `%u`\n",
+            (unsigned)audit->num_transitions, (unsigned)audit->num_violating_transitions,
+            (unsigned)audit->num_collisions, (unsigned)audit->num_ungrounded,
+            (unsigned)audit->sheaf_h1_obstructed);
+    int err = ferror(fp);
+    int cls = fclose(fp);
+    return (err == 0) && (cls == 0);
+}
+
 #endif /* SOUND_CERT_H */

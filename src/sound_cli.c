@@ -1906,6 +1906,126 @@ static uint32_t sound_test_t22_spec_fidelity(void) {
     return fails;
 }
 
+static uint32_t sound_test_t23_video_fidelity(void) {
+    uint32_t fails = UINT32_C(0);
+    static sound_video_bundle_t vb;
+    static sound_video_audit_t va;
+    static sound_spec_bundle_t sb;
+    static sound_spec_audit_t sa;
+
+    /* 1. Clean trajectory with intermediate B4_BOT occlusion -> CERTIFIED */
+    sound_zero_bytes(&vb, sizeof(vb));
+    vb.seed = UINT64_C(0x76696431);
+    vb.num_samples = 3U;
+    vb.num_edges = 1U;
+    vb.total_frames = 3U;
+    vb.covered_frames = 3U;
+    vb.v_max_q16 = INT64_C(65536);
+    vb.a_max_q16 = INT64_C(32768);
+    vb.eps_q16 = INT64_C(4096);
+    vb.inv_tol_q16 = INT64_C(4096);
+    vb.min_iou_q16 = INT64_C(32768);
+
+    vb.samples[0].frame_idx = 0U;
+    vb.samples[0].obj_id = 0U;
+    vb.samples[0].pos_x = INT64_C(0);
+    vb.samples[0].vel_x = INT64_C(32768);
+    vb.samples[0].radius_q16 = INT64_C(16384);
+    vb.samples[0].iou_q16 = INT64_C(60000);
+    vb.samples[0].invariant_q16 = INT64_C(65536);
+    vb.samples[0].visible_b4 = (uint8_t)SOUND_B4_TRUE;
+
+    vb.samples[1].frame_idx = 1U;
+    vb.samples[1].obj_id = 0U;
+    vb.samples[1].pos_x = INT64_C(0);
+    vb.samples[1].radius_q16 = INT64_C(16384);
+    vb.samples[1].iou_q16 = INT64_C(0);
+    vb.samples[1].invariant_q16 = INT64_C(65536);
+    vb.samples[1].visible_b4 = (uint8_t)SOUND_B4_BOT;
+
+    vb.samples[2].frame_idx = 2U;
+    vb.samples[2].obj_id = 0U;
+    vb.samples[2].pos_x = INT64_C(65536);
+    vb.samples[2].vel_x = INT64_C(32768);
+    vb.samples[2].radius_q16 = INT64_C(16384);
+    vb.samples[2].iou_q16 = INT64_C(61000);
+    vb.samples[2].invariant_q16 = INT64_C(65536);
+    vb.samples[2].visible_b4 = (uint8_t)SOUND_B4_TRUE;
+
+    vb.edges[0].src = 0U;
+    vb.edges[0].dst = 2U;
+    vb.edges[0].shift_z4 = UINT8_C(0);
+
+    sound_audit_video(&vb, &va);
+    if (va.certified != UINT32_C(1) || va.viol_flags != UINT32_C(0) ||
+        va.num_transitions != UINT32_C(1)) {
+        fails++;
+    }
+
+    /* 2. Single-defect separation across VV1..VV5 + SpecFidelity homomorphism */
+    static sound_video_bundle_t b;
+    b = vb;
+    b.samples[2].pos_x = INT64_C(655360);
+    sound_audit_video(&b, &va);
+    if (va.certified != UINT32_C(0) ||
+        (va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_KINEMATIC_BREAK) == UINT32_C(0)) {
+        fails++;
+    }
+    sound_video_project_to_spec(&b, &sb);
+    sound_audit_spec(&sb, &sa);
+    if (sa.certified != UINT32_C(0)) {
+        fails++;
+    }
+
+    b = vb;
+    b.samples[1].visible_b4 = (uint8_t)SOUND_B4_TRUE;
+    b.samples[1].frame_idx = 0U;
+    b.samples[1].obj_id = 1U;
+    b.samples[1].pos_x = INT64_C(8192);
+    b.samples[1].iou_q16 = INT64_C(60000);
+    sound_audit_video(&b, &va);
+    if (va.certified != UINT32_C(0) ||
+        (va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_PHYSICS_CLIP_DRIFT) == UINT32_C(0) ||
+        va.num_collisions == UINT32_C(0)) {
+        fails++;
+    }
+
+    b = vb;
+    b.num_edges = 3U;
+    b.edges[0].src = 0U;
+    b.edges[0].dst = 1U;
+    b.edges[0].shift_z4 = UINT8_C(1);
+    b.edges[1].src = 1U;
+    b.edges[1].dst = 2U;
+    b.edges[1].shift_z4 = UINT8_C(1);
+    b.edges[2].src = 2U;
+    b.edges[2].dst = 0U;
+    b.edges[2].shift_z4 = UINT8_C(0);
+    sound_audit_video(&b, &va);
+    if (va.certified != UINT32_C(0) ||
+        (va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_SHEAF_H1_DRIFT) == UINT32_C(0) ||
+        va.sheaf_h1_obstructed != UINT32_C(1)) {
+        fails++;
+    }
+
+    b = vb;
+    b.samples[0].iou_q16 = INT64_C(1000);
+    sound_audit_video(&b, &va);
+    if (va.certified != UINT32_C(0) ||
+        (va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER) == UINT32_C(0)) {
+        fails++;
+    }
+
+    b = vb;
+    b.covered_frames = 2U;
+    sound_audit_video(&b, &va);
+    if (va.certified != UINT32_C(0) ||
+        (va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_COVERAGE_GAP) == UINT32_C(0)) {
+        fails++;
+    }
+    return fails;
+}
+
 /* ============================================================================
  * File I/O & CLI Commands
  * ============================================================================ */
@@ -2054,7 +2174,7 @@ static void sound_derive_prog_name(char dst[24], const char *path) {
 static SoundArena g_cli_arena;
 
 static int sound_cmd_selftest(void) {
-    uint32_t f[22];
+    uint32_t f[23];
     f[0] = sound_test_t1_kernel();
     f[1] = sound_test_t2_hohfeld_and_rollback();
     f[2] = sound_test_t3_frontend_gate();
@@ -2077,23 +2197,24 @@ static int sound_cmd_selftest(void) {
     f[19] = sound_test_t20_compositional_loophole();
     f[20] = sound_test_t21_packed_wire_roundtrip();
     f[21] = sound_test_t22_spec_fidelity();
+    f[22] = sound_test_t23_video_fidelity();
 
     uint32_t tot = UINT32_C(0);
-    for (uint32_t i = 0U; i < 22U; i++) {
+    for (uint32_t i = 0U; i < 23U; i++) {
         tot += f[i];
     }
-    printf("[selftest] T1..T10(kernel)=%s T11(bilat)=%s T12(paradox)=%s T13(sheaf_cls)=%s "
-           "T14(sheaf_h1)=%s T15(hohfeld_v4)=%s T16(chisholm_trap)=%s T17(aspect)=%s "
-           "T18(presup_force)=%s T19(contract)=%s T20(loophole)=%s T21(wire_pack)=%s "
-           "T22(spec_fidelity)=%s | fails=%u\n",
-           (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6] + f[7] + f[8] + f[9]) == 0U ? "PASS"
-                                                                                       : "FAIL",
-           f[10] == 0U ? "PASS" : "FAIL", f[11] == 0U ? "PASS" : "FAIL",
-           f[12] == 0U ? "PASS" : "FAIL", f[13] == 0U ? "PASS" : "FAIL",
-           f[14] == 0U ? "PASS" : "FAIL", f[15] == 0U ? "PASS" : "FAIL",
-           f[16] == 0U ? "PASS" : "FAIL", f[17] == 0U ? "PASS" : "FAIL",
-           f[18] == 0U ? "PASS" : "FAIL", f[19] == 0U ? "PASS" : "FAIL",
-           f[20] == 0U ? "PASS" : "FAIL", f[21] == 0U ? "PASS" : "FAIL", tot);
+    printf(
+        "[selftest] T1..T10(kernel)=%s T11(bilat)=%s T12(paradox)=%s T13(sheaf_cls)=%s "
+        "T14(sheaf_h1)=%s T15(hohfeld_v4)=%s T16(chisholm_trap)=%s T17(aspect)=%s "
+        "T18(presup_force)=%s T19(contract)=%s T20(loophole)=%s T21(wire_pack)=%s "
+        "T22(spec_fidelity)=%s T23(video_fidelity)=%s | fails=%u\n",
+        (f[0] + f[1] + f[2] + f[3] + f[4] + f[5] + f[6] + f[7] + f[8] + f[9]) == 0U ? "PASS"
+                                                                                    : "FAIL",
+        f[10] == 0U ? "PASS" : "FAIL", f[11] == 0U ? "PASS" : "FAIL", f[12] == 0U ? "PASS" : "FAIL",
+        f[13] == 0U ? "PASS" : "FAIL", f[14] == 0U ? "PASS" : "FAIL", f[15] == 0U ? "PASS" : "FAIL",
+        f[16] == 0U ? "PASS" : "FAIL", f[17] == 0U ? "PASS" : "FAIL", f[18] == 0U ? "PASS" : "FAIL",
+        f[19] == 0U ? "PASS" : "FAIL", f[20] == 0U ? "PASS" : "FAIL", f[21] == 0U ? "PASS" : "FAIL",
+        f[22] == 0U ? "PASS" : "FAIL", tot);
     return (tot == 0U) ? 0 : 1;
 }
 
@@ -2819,6 +2940,37 @@ static bool sound_json_parse_u64_val(const char *p, const char *end, uint64_t *o
     return sound_parse_u64(buf, out);
 }
 
+static bool sound_json_parse_i64_val(const char *p, const char *end, int64_t *out) {
+    if (p == NULL || p >= end || out == NULL) {
+        return false;
+    }
+    p = sound_json_skip_ws(p, end);
+    if (p < end && *p == '"') {
+        p++;
+    }
+    bool neg = false;
+    if (p < end && *p == '-') {
+        neg = true;
+        p++;
+    }
+    uint64_t mag = UINT64_C(0);
+    if (!sound_json_parse_u64_val(p, end, &mag)) {
+        return false;
+    }
+    if (neg) {
+        if (mag > (UINT64_C(1) << 63U)) {
+            return false;
+        }
+        *out = (mag == (UINT64_C(1) << 63U)) ? INT64_MIN : -(int64_t)mag;
+    } else {
+        if (mag > (uint64_t)INT64_MAX) {
+            return false;
+        }
+        *out = (int64_t)mag;
+    }
+    return true;
+}
+
 static bool sound_json_parse_bool_val(const char *p, const char *end, uint8_t *out) {
     if (p == NULL || p >= end) {
         return false;
@@ -3500,6 +3652,205 @@ static int sound_cmd_audit_spec(int argc, char **argv) {
     return 0;
 }
 
+static bool sound_parse_video_json_file(const char *path, sound_video_bundle_t *bundle) {
+    static uint8_t raw[131072];
+    size_t len = 0U;
+    if (path == NULL || bundle == NULL ||
+        !sound_read_bin_file_buf(path, raw, sizeof(raw) - 1U, &len) || len == 0U) {
+        return false;
+    }
+    raw[len] = UINT8_C(0);
+    sound_zero_bytes(bundle, sizeof(*bundle));
+    bundle->seed = UINT64_C(0x564944454F);
+    bundle->total_frames = 1U;
+    bundle->covered_frames = 1U;
+    bundle->v_max_q16 = INT64_C(65536);
+    bundle->a_max_q16 = INT64_C(32768);
+    bundle->eps_q16 = INT64_C(4096);
+    bundle->inv_tol_q16 = INT64_C(4096);
+    bundle->min_iou_q16 = INT64_C(32768);
+
+    const char *text = (const char *)raw;
+    const char *end = text + len;
+    const char *root = sound_json_skip_ws(text, end);
+    if (root >= end || *root != '{') {
+        return false;
+    }
+    uint64_t tmp = UINT64_C(0);
+    int64_t itmp = INT64_C(0);
+    uint8_t btmp = UINT8_C(0);
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "seed"), end, &tmp)) {
+        bundle->seed = tmp;
+    }
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "total_frames"), end, &tmp)) {
+        bundle->total_frames = (uint32_t)tmp;
+    }
+    if (sound_json_parse_u64_val(sound_json_obj_get(root, end, "covered_frames"), end, &tmp)) {
+        bundle->covered_frames = (uint32_t)tmp;
+    }
+    if (sound_json_parse_i64_val(sound_json_obj_get(root, end, "v_max_q16"), end, &itmp)) {
+        bundle->v_max_q16 = itmp;
+    }
+    if (sound_json_parse_i64_val(sound_json_obj_get(root, end, "a_max_q16"), end, &itmp)) {
+        bundle->a_max_q16 = itmp;
+    }
+    if (sound_json_parse_i64_val(sound_json_obj_get(root, end, "eps_q16"), end, &itmp)) {
+        bundle->eps_q16 = itmp;
+    }
+    if (sound_json_parse_i64_val(sound_json_obj_get(root, end, "inv_tol_q16"), end, &itmp)) {
+        bundle->inv_tol_q16 = itmp;
+    }
+    if (sound_json_parse_i64_val(sound_json_obj_get(root, end, "min_iou_q16"), end, &itmp)) {
+        bundle->min_iou_q16 = itmp;
+    }
+    if (sound_json_parse_bool_val(sound_json_obj_get(root, end, "escape_hatch"), end, &btmp)) {
+        bundle->escape_hatch = btmp;
+    }
+
+    const char *sarr = sound_json_obj_get(root, end, "samples");
+    if (sarr == NULL || *sarr != '[') {
+        return false;
+    }
+    const char *arr_end = sound_json_skip_value(sarr, end);
+    const char *cur = sarr + 1;
+    while (cur < arr_end) {
+        cur = sound_json_skip_ws(cur, arr_end);
+        if (cur >= arr_end || *cur == ']') {
+            break;
+        }
+        if (*cur == ',') {
+            cur++;
+            continue;
+        }
+        if (*cur != '{') {
+            return false;
+        }
+        const char *s_end = sound_json_skip_value(cur, arr_end);
+        if (bundle->num_samples >= SOUND_VIDEO_MAX_SAMPLES) {
+            bundle->num_samples++;
+            break;
+        }
+        sound_video_sample_t *sp = &bundle->samples[bundle->num_samples];
+        sp->radius_q16 = INT64_C(32768);
+        sp->iou_q16 = INT64_C(65536);
+        sp->visible_b4 = (uint8_t)SOUND_B4_TRUE;
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, s_end, "frame_idx"), s_end, &tmp)) {
+            sp->frame_idx = (uint32_t)tmp;
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, s_end, "obj_id"), s_end, &tmp)) {
+            sp->obj_id = (uint32_t)tmp;
+        }
+        if (sound_json_parse_u64_val(sound_json_obj_get(cur, s_end, "template_id"), s_end, &tmp)) {
+            sp->template_id = (uint32_t)tmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "pos_x"), s_end, &itmp)) {
+            sp->pos_x = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "pos_y"), s_end, &itmp)) {
+            sp->pos_y = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "pos_z"), s_end, &itmp)) {
+            sp->pos_z = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "vel_x"), s_end, &itmp)) {
+            sp->vel_x = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "vel_y"), s_end, &itmp)) {
+            sp->vel_y = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "vel_z"), s_end, &itmp)) {
+            sp->vel_z = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "radius_q16"), s_end, &itmp)) {
+            sp->radius_q16 = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "iou_q16"), s_end, &itmp)) {
+            sp->iou_q16 = itmp;
+        }
+        if (sound_json_parse_i64_val(sound_json_obj_get(cur, s_end, "invariant_q16"), s_end,
+                                     &itmp)) {
+            sp->invariant_q16 = itmp;
+        }
+        const char *vb = sound_json_obj_get(cur, s_end, "visible_b4");
+        if (vb != NULL) {
+            sp->visible_b4 = sound_parse_b4_token(vb, s_end);
+        }
+        bundle->num_samples++;
+        cur = s_end;
+    }
+
+    const char *earr = sound_json_obj_get(root, end, "edges");
+    if (earr != NULL && *earr == '[') {
+        const char *earr_end = sound_json_skip_value(earr, end);
+        const char *ecur = earr + 1;
+        while (ecur < earr_end) {
+            ecur = sound_json_skip_ws(ecur, earr_end);
+            if (ecur >= earr_end || *ecur == ']') {
+                break;
+            }
+            if (*ecur == ',') {
+                ecur++;
+                continue;
+            }
+            if (*ecur != '{') {
+                return false;
+            }
+            const char *e_end = sound_json_skip_value(ecur, earr_end);
+            if (bundle->num_edges >= SOUND_VIDEO_MAX_EDGES) {
+                bundle->num_edges++;
+                break;
+            }
+            sound_video_edge_t *ed = &bundle->edges[bundle->num_edges];
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "src"), e_end, &tmp)) {
+                ed->src = (uint32_t)tmp;
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "dst"), e_end, &tmp)) {
+                ed->dst = (uint32_t)tmp;
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "shift_z4"), e_end,
+                                         &tmp)) {
+                ed->shift_z4 = (uint8_t)(tmp & UINT64_C(3));
+            }
+            if (sound_json_parse_u64_val(sound_json_obj_get(ecur, e_end, "drift_weight"), e_end,
+                                         &tmp)) {
+                ed->drift_weight = tmp;
+            }
+            bundle->num_edges++;
+            ecur = e_end;
+        }
+    }
+    return true;
+}
+
+static int sound_cmd_audit_video(int argc, char **argv) {
+    const char *in_path = argv[2];
+    const char *out_json = sound_parse_opt(argc, argv, 3, "--out-json");
+    const char *out_receipt = sound_parse_opt(argc, argv, 3, "--out-receipt");
+
+    static sound_video_bundle_t bundle;
+    static sound_video_audit_t audit;
+    if (!sound_parse_video_json_file(in_path, &bundle)) {
+        fprintf(stderr, "ERROR: unable to parse video trace JSON '%s'\n", in_path);
+        return 1;
+    }
+    sound_audit_video(&bundle, &audit);
+    if (out_json != NULL && !sound_cert_emit_video_json(&bundle, &audit, out_json)) {
+        fprintf(stderr, "ERROR: unable to write '%s'\n", out_json);
+        return 1;
+    }
+    if (out_receipt != NULL && !sound_cert_emit_video_receipt(&bundle, &audit, out_receipt)) {
+        fprintf(stderr, "ERROR: unable to write '%s'\n", out_receipt);
+        return 1;
+    }
+    printf("[audit-video] %s | verdict=%s viol=0x%03x samples=%u transitions=%u collisions=%u "
+           "sheaf_h1=%u drift=%llu merkle=0x%016llx\n",
+           in_path, (audit.certified != UINT32_C(0)) ? "CERTIFIED" : "VETOED", audit.viol_flags,
+           bundle.num_samples, audit.num_transitions, audit.num_collisions,
+           audit.sheaf_h1_obstructed, (unsigned long long)audit.worst_drift,
+           (unsigned long long)audit.merkle);
+    return 0;
+}
+
 static int sound_cmd_pack_arena(const char *in_path, const char *out_path) {
     if (!sound_load_arena_file(in_path, &g_cli_arena)) {
         fprintf(stderr, "ERROR: unable to read SoundArena '%s'\n", in_path);
@@ -3652,7 +4003,8 @@ int main(int argc, char **argv) {
                 "[--out-lean <p>] [--out-fir <p>] [--out-json <p>] [--out-cert <p>]\n"
                 "  sound audit-contract <contract.sndc|contract.json> [--out-lean <p>] "
                 "[--out-fir <p>] [--out-json <p>] [--out-cert <p>] [--out-receipt <p>]\n"
-                "  sound audit-spec <spec.json> [--out-json <p>] [--out-receipt <p>]\n");
+                "  sound audit-spec <spec.json> [--out-json <p>] [--out-receipt <p>]\n"
+                "  sound audit-video <video_trace.json> [--out-json <p>] [--out-receipt <p>]\n");
         return is_help ? 0 : 1;
     }
     if (sound_cstr_eq(argv[1], "selftest")) {
@@ -3715,6 +4067,9 @@ int main(int argc, char **argv) {
     }
     if (sound_cstr_eq(argv[1], "audit-spec") && argc >= 3) {
         return sound_cmd_audit_spec(argc, argv);
+    }
+    if (sound_cstr_eq(argv[1], "audit-video") && argc >= 3) {
+        return sound_cmd_audit_video(argc, argv);
     }
     fprintf(stderr, "ERROR: invalid arguments\n");
     return 1;

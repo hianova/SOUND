@@ -296,7 +296,7 @@ private theorem veto_of_defect_claim (b : SpecBundle) (c : SpecClaim)
   have hAny : b.claims.any claimHasDefect = true := List.any_eq_true.mpr ⟨c, hc, hd⟩
   simp [auditSpec, hAny]
 
-private theorem coboundary_of_specSheafObstructed_false (n : Nat) (edges : List SpecEdge)
+theorem coboundary_of_specSheafObstructed_false (n : Nat) (edges : List SpecEdge)
     (hNot : specSheafObstructed n edges = false) :
     IsCoboundaryZ4 (edgeShiftMatrix n edges) (edgeAdjMatrix n edges) := by
   let pots := solveSpecPots n edges

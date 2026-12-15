@@ -3538,3 +3538,285 @@ void sound_hunt_spec_drift(uint64_t seed, sound_spec_bundle_t *bundle_out,
 
     sound_audit_spec(bundle_out, audit_out);
 }
+
+/* ============================================================================
+ * Pillar 7: Spatiotemporal Video-to-Lean Fidelity (VV1-VV5 + Sheaf H^1)
+ * ============================================================================ */
+
+static uint64_t sound__u64_abs_diff(int64_t a, int64_t b) {
+    return (a >= b) ? ((uint64_t)a - (uint64_t)b) : ((uint64_t)b - (uint64_t)a);
+}
+
+static int64_t sound__sat_add_i64(int64_t a, int64_t b) {
+    uint64_t ua = (uint64_t)a;
+    uint64_t ub = (uint64_t)b;
+    uint64_t sum = ua + ub;
+    if (((ua ^ ub) & (UINT64_C(1) << 63U)) == UINT64_C(0) &&
+        ((sum ^ ua) & (UINT64_C(1) << 63U)) != UINT64_C(0)) {
+        return (a >= 0) ? INT64_MAX : INT64_MIN;
+    }
+    return (int64_t)sum;
+}
+
+static uint64_t sound__clamp_mul_u64(uint64_t a, uint64_t b) {
+    uint64_t ca = (a > UINT64_C(0x7FFFFFFF)) ? UINT64_C(0x7FFFFFFF) : a;
+    uint64_t cb = (b > UINT64_C(0x7FFFFFFF)) ? UINT64_C(0x7FFFFFFF) : b;
+    return ca * cb;
+}
+
+static uint64_t sound__scale_q8_u64(uint64_t v) {
+    uint64_t clamped = (v > UINT64_C(0x7FFFFFFF)) ? UINT64_C(0x7FFFFFFF) : v;
+    return clamped >> 8U;
+}
+
+void sound_audit_video(const sound_video_bundle_t *bundle, sound_video_audit_t *out) {
+    if (out == NULL) {
+        return;
+    }
+    sound_zero_bytes(out, sizeof(*out));
+    if (bundle == NULL) {
+        out->viol_flags = (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER;
+        out->worst_drift = UINT64_C(1);
+        out->merkle = sound_fnv1a_u64(SOUND_FNV1A_OFFSET, (uint64_t)out->viol_flags);
+        return;
+    }
+
+    uint32_t n = bundle->num_samples;
+    if (n > SOUND_VIDEO_MAX_SAMPLES) {
+        n = SOUND_VIDEO_MAX_SAMPLES;
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_COVERAGE_GAP;
+    }
+    uint32_t ne = bundle->num_edges;
+    if (ne > SOUND_VIDEO_MAX_EDGES) {
+        ne = SOUND_VIDEO_MAX_EDGES;
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_COVERAGE_GAP;
+    }
+
+    uint64_t worst_drift = UINT64_C(0);
+    if (bundle->escape_hatch != UINT8_C(0)) {
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER;
+        out->num_ungrounded++;
+        worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+    }
+    if (n == UINT32_C(0) || bundle->total_frames == UINT32_C(0) ||
+        bundle->covered_frames < bundle->total_frames) {
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_COVERAGE_GAP;
+        uint64_t gap = (bundle->covered_frames < bundle->total_frames)
+                           ? (uint64_t)(bundle->total_frames - bundle->covered_frames)
+                           : UINT64_C(1);
+        worst_drift = sound__sat_add_u64(worst_drift, gap);
+    }
+
+    uint64_t vmax_u = (bundle->v_max_q16 > 0) ? (uint64_t)bundle->v_max_q16 : UINT64_C(0);
+    uint64_t amax_u = (bundle->a_max_q16 > 0) ? (uint64_t)bundle->a_max_q16 : UINT64_C(0);
+    uint64_t eps_u = (bundle->eps_q16 > 0) ? (uint64_t)bundle->eps_q16 : UINT64_C(0);
+    uint64_t inv_tol_u = (bundle->inv_tol_q16 > 0) ? (uint64_t)bundle->inv_tol_q16 : UINT64_C(0);
+    uint32_t visible_cnt = UINT32_C(0);
+
+    for (uint32_t i = 0U; i < n; i++) {
+        const sound_video_sample_t *s = &bundle->samples[i];
+
+        /* VV4: Grounding and bilattice consistency */
+        if (s->visible_b4 == (uint8_t)SOUND_B4_TOP ||
+            (s->visible_b4 == (uint8_t)SOUND_B4_TRUE && s->iou_q16 < bundle->min_iou_q16)) {
+            out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER;
+            out->num_ungrounded++;
+            worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+        }
+
+        if (s->visible_b4 != (uint8_t)SOUND_B4_TRUE) {
+            continue;
+        }
+        visible_cnt++;
+
+        /* VV1 + invariant conservation: pair with next visible sample for the same obj_id */
+        for (uint32_t j = i + 1U; j < n; j++) {
+            const sound_video_sample_t *nxt = &bundle->samples[j];
+            if (nxt->obj_id != s->obj_id || nxt->visible_b4 != (uint8_t)SOUND_B4_TRUE) {
+                continue;
+            }
+            out->num_transitions++;
+            uint32_t kin_bad = UINT32_C(0);
+            if (nxt->frame_idx <= s->frame_idx) {
+                kin_bad = UINT32_C(1);
+            } else {
+                uint64_t dt = (uint64_t)(nxt->frame_idx - s->frame_idx);
+                uint64_t l1_dist = sound__sat_add_u64(
+                    sound__sat_add_u64(sound__u64_abs_diff(nxt->pos_x, s->pos_x),
+                                       sound__u64_abs_diff(nxt->pos_y, s->pos_y)),
+                    sound__u64_abs_diff(nxt->pos_z, s->pos_z));
+                uint64_t v_bound = sound__sat_add_u64(sound__clamp_mul_u64(vmax_u, dt), eps_u);
+                if (l1_dist > v_bound) {
+                    kin_bad = UINT32_C(1);
+                } else if (dt == UINT64_C(1)) {
+                    int64_t px = sound__sat_add_i64(s->pos_x, s->vel_x);
+                    int64_t py = sound__sat_add_i64(s->pos_y, s->vel_y);
+                    int64_t pz = sound__sat_add_i64(s->pos_z, s->vel_z);
+                    uint64_t acc_res =
+                        sound__sat_add_u64(sound__sat_add_u64(sound__u64_abs_diff(nxt->pos_x, px),
+                                                              sound__u64_abs_diff(nxt->pos_y, py)),
+                                           sound__u64_abs_diff(nxt->pos_z, pz));
+                    uint64_t a_bound = sound__sat_add_u64(amax_u, eps_u);
+                    if (acc_res > a_bound) {
+                        kin_bad = UINT32_C(1);
+                    }
+                }
+            }
+            if (kin_bad != UINT32_C(0)) {
+                out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_KINEMATIC_BREAK;
+                out->num_violating_transitions++;
+                worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+            }
+            if (sound__u64_abs_diff(nxt->invariant_q16, s->invariant_q16) > inv_tol_u) {
+                out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_PHYSICS_CLIP_DRIFT;
+                worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+            }
+            break;
+        }
+
+        /* VV2: Same-frame rigid-body non-interpenetration */
+        for (uint32_t j = i + 1U; j < n; j++) {
+            const sound_video_sample_t *other = &bundle->samples[j];
+            if (other->frame_idx != s->frame_idx || other->obj_id == s->obj_id ||
+                other->visible_b4 != (uint8_t)SOUND_B4_TRUE) {
+                continue;
+            }
+            uint64_t dx8 = sound__scale_q8_u64(sound__u64_abs_diff(s->pos_x, other->pos_x));
+            uint64_t dy8 = sound__scale_q8_u64(sound__u64_abs_diff(s->pos_y, other->pos_y));
+            uint64_t dz8 = sound__scale_q8_u64(sound__u64_abs_diff(s->pos_z, other->pos_z));
+            uint64_t r1 = (s->radius_q16 > 0) ? (uint64_t)s->radius_q16 : UINT64_C(0);
+            uint64_t r2 = (other->radius_q16 > 0) ? (uint64_t)other->radius_q16 : UINT64_C(0);
+            uint64_t rsum8 = sound__scale_q8_u64(sound__sat_add_u64(r1, r2));
+            uint64_t dist_sq = dx8 * dx8 + dy8 * dy8 + dz8 * dz8;
+            uint64_t min_sq = rsum8 * rsum8;
+            if (dist_sq < min_sq) {
+                out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_PHYSICS_CLIP_DRIFT;
+                out->num_collisions++;
+                worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+            }
+        }
+    }
+
+    if (n > UINT32_C(0) && visible_cnt == UINT32_C(0)) {
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER;
+        out->num_ungrounded++;
+        worst_drift = sound__sat_add_u64(worst_drift, UINT64_C(1));
+    }
+
+    /* VV3: Cross-occlusion Z_4 Sheaf Cohomology H^1 != 0 */
+    uint32_t e_src[SOUND_VIDEO_MAX_EDGES];
+    uint32_t e_dst[SOUND_VIDEO_MAX_EDGES];
+    uint8_t e_sh[SOUND_VIDEO_MAX_EDGES];
+    sound_zero_bytes(e_src, sizeof(e_src));
+    sound_zero_bytes(e_dst, sizeof(e_dst));
+    sound_zero_bytes(e_sh, sizeof(e_sh));
+    uint32_t oob_edges = UINT32_C(0);
+    for (uint32_t ei = 0U; ei < ne; ei++) {
+        const sound_video_edge_t *e = &bundle->edges[ei];
+        e_src[ei] = e->src;
+        e_dst[ei] = e->dst;
+        e_sh[ei] = e->shift_z4;
+        if (e->drift_weight > UINT64_C(0)) {
+            out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_SHEAF_H1_DRIFT;
+            worst_drift = sound__sat_add_u64(worst_drift, e->drift_weight);
+        }
+        if (e->src >= SOUND_VIDEO_MAX_EDGES || e->dst >= SOUND_VIDEO_MAX_EDGES) {
+            oob_edges++;
+        }
+    }
+    uint32_t cob_obs =
+        sound__z4_coboundary_obstructions(SOUND_VIDEO_MAX_EDGES, ne, e_src, e_dst, e_sh);
+    uint32_t total_obs = oob_edges + cob_obs;
+    if (total_obs != UINT32_C(0)) {
+        out->sheaf_h1_obstructed = UINT32_C(1);
+        out->num_obstructed_edges = total_obs;
+        out->viol_flags |= (uint32_t)SOUND_VIDEOVIOL_SHEAF_H1_DRIFT;
+        worst_drift = sound__sat_add_u64(worst_drift, (uint64_t)total_obs);
+    }
+
+    out->worst_drift = worst_drift;
+    out->certified = (bundle->num_samples <= SOUND_VIDEO_MAX_SAMPLES &&
+                      bundle->num_edges <= SOUND_VIDEO_MAX_EDGES &&
+                      out->viol_flags == UINT32_C(0) && out->sheaf_h1_obstructed == UINT32_C(0) &&
+                      out->num_collisions == UINT32_C(0) && out->num_ungrounded == UINT32_C(0))
+                         ? UINT32_C(1)
+                         : UINT32_C(0);
+
+    uint64_t mh = SOUND_FNV1A_OFFSET;
+    mh = sound_fnv1a_u64(mh, bundle->seed);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->certified);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->viol_flags);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_transitions);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_violating_transitions);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_collisions);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->num_ungrounded);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->sheaf_h1_obstructed);
+    mh = sound_fnv1a_u64(mh, out->worst_drift);
+    mh = sound_fnv1a_u64(mh, (uint64_t)bundle->num_samples);
+    mh = sound_fnv1a_u64(mh, (uint64_t)bundle->covered_frames);
+    out->merkle = mh;
+}
+
+void sound_video_project_to_spec(const sound_video_bundle_t *vb, sound_spec_bundle_t *sb) {
+    if (sb == NULL) {
+        return;
+    }
+    sound_zero_bytes(sb, sizeof(*sb));
+    if (vb == NULL) {
+        sb->coverage_gaps = UINT32_C(1);
+        return;
+    }
+    sound_video_audit_t va;
+    sound_audit_video(vb, &va);
+
+    sb->seed = vb->seed;
+    sb->num_claims = UINT32_C(1);
+    sb->coverage_gaps = ((va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_COVERAGE_GAP) != UINT32_C(0))
+                            ? UINT32_C(1)
+                            : UINT32_C(0);
+    sb->max_allowed_drift = UINT32_C(0);
+
+    sound_spec_claim_t *c = &sb->claims[0];
+    c->claim_id = UINT32_C(1);
+    c->req_quant = (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    c->formal_quant =
+        ((va.viol_flags & ((uint32_t)SOUND_VIDEOVIOL_KINEMATIC_BREAK |
+                           (uint32_t)SOUND_VIDEOVIOL_PHYSICS_CLIP_DRIFT)) != UINT32_C(0))
+            ? (uint8_t)SOUND_QUANT_GROUND
+            : (uint8_t)SOUND_QUANT_FORALL_GLOBAL;
+    c->req_domain_mask = UINT64_C(1);
+    c->formal_domain_mask = UINT64_C(1);
+    c->polarity_flipped = UINT8_C(0);
+    c->inhabited = (vb->num_samples > UINT32_C(0)) ? UINT8_C(1) : UINT8_C(0);
+    c->witness_count = (vb->num_samples > UINT32_C(0)) ? vb->num_samples : UINT32_C(0);
+    c->assert_val = (uint8_t)SOUND_B4_TRUE;
+    c->presup_val = (uint8_t)SOUND_B4_TRUE;
+    for (uint32_t i = 0U; i < vb->num_samples && i < SOUND_VIDEO_MAX_SAMPLES; i++) {
+        if (vb->samples[i].visible_b4 == (uint8_t)SOUND_B4_TOP) {
+            c->presup_val = (uint8_t)SOUND_B4_TOP;
+            break;
+        }
+    }
+    c->trivial_def = UINT8_C(0);
+    c->escape_hatch =
+        ((va.viol_flags & (uint32_t)SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER) != UINT32_C(0))
+            ? UINT8_C(1)
+            : UINT8_C(0);
+    c->mutant_required = UINT8_C(0);
+    c->mutant_rejected = UINT8_C(1);
+    c->drift_penalty =
+        (va.worst_drift > UINT64_C(0xFFFFFFFF)) ? UINT32_C(0xFFFFFFFF) : (uint32_t)va.worst_drift;
+
+    uint32_t ne = vb->num_edges;
+    if (ne > SOUND_VIDEO_MAX_EDGES) {
+        ne = SOUND_VIDEO_MAX_EDGES;
+    }
+    sb->num_edges = ne;
+    for (uint32_t i = 0U; i < ne; i++) {
+        sb->edges[i].src = vb->edges[i].src;
+        sb->edges[i].dst = vb->edges[i].dst;
+        sb->edges[i].edge_kind = (uint8_t)SOUND_SPEC_EDGE_EQUIV;
+        sb->edges[i].cocycle_shift = vb->edges[i].shift_z4 & UINT8_C(3);
+        sb->edges[i].drift_weight = vb->edges[i].drift_weight;
+    }
+}

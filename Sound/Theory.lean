@@ -14,3 +14,4 @@ import Sound.Linguistics
 import Sound.Contract
 import Sound.KochenSpeckerCert
 import Sound.SpecFidelity
+import Sound.VideoFidelity

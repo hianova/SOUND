@@ -2,7 +2,7 @@
 
 **Pure Foundational Theory & Ring-0 Pure-GPR Epistemic, Cohomological, Normative & Linguistic Discovery Engine**
 
-`SOUND v3.0.0` unifies non-monotonic argumentation, discrete sheaf cohomology, complete Hohfeldian legal algebra, formal linguistics, asymmetric contract informed-consent verification, and universal AI specification fidelity on top of `FLOW` (`Flow.Core`, `Flow.Schema`, `Flow.Morphism`, `"FIR1"` wire IR) across six formally verified pillars (`161` Lean 4 theorems, `0 sorryAx`, `0 Lean.ofReduceBool`):
+`SOUND v3.0.0` unifies non-monotonic argumentation, discrete sheaf cohomology, complete Hohfeldian legal algebra, formal linguistics, asymmetric contract informed-consent verification, universal AI specification fidelity, and spatiotemporal Video-to-Lean verification on top of `FLOW` (`Flow.Core`, `Flow.Schema`, `Flow.Morphism`, `"FIR1"` wire IR) across seven formally verified pillars (`171` Lean 4 theorems, `0 sorryAx`, `0 Lean.ofReduceBool`):
 
 1. **Non-Monotonic Bilattice Logic (`Sound.Bilattice`, `classify-bilattice`, `paradox-min`)**:
    - Belnap 4-valued bilattice $B_4 = (\{\bot, \mathbf{F}, \mathbf{T}, \top\}, \le_t, \le_k)$ with exact Klein-$V_4$ involution symmetry (`¬`, conflict flip `c`), interlaced De Morgan distributivity, alternating-fixpoint operator $\Gamma^2$ (`I*`, `P*`), tag-stratified Hume No-Go firewall (`Is -> Ought` / `Ought -> Is`), evidential leaf quarantine, and bounded SipHash-protected admission guard.
@@ -33,14 +33,18 @@
    - Formalizes fail-closed specification fidelity across five orthogonal attack vectors: **V1** quantifier weakening (`ground < exists < forall_bounded < forall_global`), 64-bit domain subsumption (`formal_domain_mask & req_domain_mask == req_domain_mask`), and polarity flips; **V2** uninhabited hypotheses (`inhabited && witness_count > 0`) and Pillar-4 $B_4$ presupposition truth gaps; **V3** cross-lemma discrete Čech sheaf $\mathbb{Z}_4$ cohomology obstructions ($H^1 \neq 0$); **V4** trivial constant definition shadowing, unsound escape hatches, and unrejected mutant spec gaming; and **V5** fail-closed natural-language span coverage gaps.
    - Compiled into freestanding Ring-0 Pure-GPR [`build/libsound.a`](build/libsound.a) (`sound_audit_spec`, `sound_hunt_spec_drift`), zero-heap CLI subcommands (`audit-spec`, `hunt spec-drift`, `T22(spec_fidelity)` selftest), and paired NL $\leftrightarrow$ Lean intake tooling ([`tools/sound_spec_intake.py`](tools/sound_spec_intake.py)).
 
+7. **Spatiotemporal Video-to-Lean Fidelity (`Sound.VideoFidelity`, `audit-video`, [`tools/sound_video_intake.py`](tools/sound_video_intake.py))**:
+   - Projects video object trajectories (from `BLOOM` GPU `bloom track` and/or untrusted JEPA/VLM proposers) into Q16.16 fixed-point kinematic continuity (`VV1`), rigid-body non-interpenetration and invariant drift (`VV2`), cross-occlusion discrete Čech sheaf $\mathbb{Z}_4$ cohomology $H^1 \neq 0$ (`VV3`), proposer grounding & `B4_BOT` occlusion bilattice discipline (`VV4`), and temporal coverage (`VV5`), with a proven homomorphism lowering to `SpecBundle` (`video_to_spec_bundle_preserves_veto`).
+   - Emits standalone zero-`sorry`, zero-`native_decide` Lean 4 certificates (`VideoCert.lean`, verified with `leanchecker`) and Ring-0 `sound_audit_video` Merkle receipts (`T23(video_fidelity)` selftest).
+
 ## Architecture
 
-- [`Sound/Bilattice.lean`](Sound/Bilattice.lean), [`Sound/Sheaf.lean`](Sound/Sheaf.lean), [`Sound/Hohfeld.lean`](Sound/Hohfeld.lean), [`Sound/Linguistics.lean`](Sound/Linguistics.lean), [`Sound/Contract.lean`](Sound/Contract.lean), [`Sound/SpecFidelity.lean`](Sound/SpecFidelity.lean), [`Sound/Theory.lean`](Sound/Theory.lean): Pure Lean 4 formal foundations (`0 sorryAx`, `0 Lean.ofReduceBool`), importing only Lean stdlib (`Std.Tactic.BVDecide`).
+- [`Sound/Bilattice.lean`](Sound/Bilattice.lean), [`Sound/Sheaf.lean`](Sound/Sheaf.lean), [`Sound/Hohfeld.lean`](Sound/Hohfeld.lean), [`Sound/Linguistics.lean`](Sound/Linguistics.lean), [`Sound/Contract.lean`](Sound/Contract.lean), [`Sound/SpecFidelity.lean`](Sound/SpecFidelity.lean), [`Sound/VideoFidelity.lean`](Sound/VideoFidelity.lean), [`Sound/Theory.lean`](Sound/Theory.lean): Pure Lean 4 formal foundations (`0 sorryAx`, `0 Lean.ofReduceBool`), importing only Lean stdlib (`Std.Tactic.BVDecide`).
 - [`Sound.lean`](Sound.lean): Pure `Flow.Schema` `256`-slot (`16,384B`) arena ABI compiler & golden fixture emitter (`0` local theorems/lemmas/axioms, `0 memcpy` in generated `build/sound_schema_abi.h`, emitting `10` canonical `.snd` arenas + `"FIR1"` circuits + `golden_manifest.json`).
 - [`include/sound.h`](include/sound.h) & [`src/sound_ring0.c`](src/sound_ring0.c): Freestanding Ring-0 Pure-GPR C17 kernel compiled into [`build/libsound.a`](build/libsound.a) (`0` undef symbols, `0` `udiv`/`sdiv`/FPU/SIMD/indirect calls, `C++20` header clean, `clang-tidy` 0 warnings).
-- [`src/sound_cert.h`](src/sound_cert.h) & [`src/sound_cli.c`](src/sound_cli.c): Zero-heap, zero-`leanshared` host CLI & certificate emitter (`T1..T22` built-in self-tests, zero-heap JSON `audit-contract` & `audit-spec`, `--out-receipt` Markdown redlines, `"FIR1"` synthesis/eval, and live `.lean` / `.json` certificate emission).
+- [`src/sound_cert.h`](src/sound_cert.h) & [`src/sound_cli.c`](src/sound_cli.c): Zero-heap, zero-`leanshared` host CLI & certificate emitter (`T1..T23` built-in self-tests, zero-heap JSON `audit-contract`, `audit-spec`, & `audit-video`, `--out-receipt` Markdown redlines, `"FIR1"` synthesis/eval, and live `.lean` / `.json` certificate emission).
 - [`oracles/verify_sound_oracle.py`](oracles/verify_sound_oracle.py): Independent pure-Python exact oracle checking 10/10 Golden `SoundArena` (`16,384B`) + `"FIR1"` (`2,144B`) parity + SEARU repair, all 4 `classify-*` universes, and `8/8` live `lean -DwarningAsError=true` + `leanchecker` + `0 sorryAx` / `0 ofReduceBool` certificate replays (`paradox-min`, `sheaf-h1`, `chisholm`, `norm-trap`, `aspect-firewall`, `presup-filter`, `contract-drift`, `contract-loophole`).
-- [`tools/sound_contract_intake.py`](tools/sound_contract_intake.py) & [`tools/sound_spec_intake.py`](tools/sound_spec_intake.py): Fail-closed natural-language span coverage & deterministic Fact-Fidelity / Specification-Fidelity gates before invoking `./build/sound audit-contract` or `./build/sound audit-spec`.
+- [`tools/sound_contract_intake.py`](tools/sound_contract_intake.py), [`tools/sound_spec_intake.py`](tools/sound_spec_intake.py) & [`tools/sound_video_intake.py`](tools/sound_video_intake.py): Fail-closed natural-language and video intake gates before invoking `./build/sound audit-contract`, `./build/sound audit-spec`, or `./build/sound audit-video`.
 - `experiments/`: 5 pure-theory & contract-consent stdlib-Python scripts (`bilattice_phase_atlas.py`, `sheaf_h1_atlas.py`, `hohfeld_norm_orbits.py`, `linguistics_projection_atlas.py`, `contract_informed_consent_audit.py`) cross-checked against `./build/sound`.
 
 ## Build & Verify
@@ -69,8 +73,10 @@ Run standalone classifiers, hunts, and arena verification:
 ./build/sound audit-contract benchmarks/contracts/elder_investment_policy_predatory.json --out-lean build/certs/CertElderPred.lean --out-fir build/certs/elder_pred.fir --out-json build/certs/elder_pred.json --out-receipt build/certs/elder_pred_receipt.md
 ./build/sound hunt spec-drift     --seed 0x534F554E445F5036 --out-json build/certs/spec_drift.json
 ./build/sound audit-spec spec_bundle.json --out-json build/certs/spec_audit.json --out-receipt build/certs/spec_receipt.md
+./build/sound audit-video video_trace.json --out-json build/certs/video_audit.json --out-receipt build/certs/video_receipt.md
 python3 tools/sound_contract_intake.py --raw-text benchmarks/contracts/elder_policy_raw_zh.txt --proposer-json benchmarks/contracts/elder_policy_proposer_downplaying.json --out-receipt build/certs/intake_receipt.md [--summary-text summary.txt]
 python3 tools/sound_spec_intake.py --nl-spec benchmarks/specs/faithful_spec.txt --lean-file benchmarks/specs/faithful_spec.lean --out-receipt build/certs/spec_intake_receipt.md --strict
+python3 tools/sound_video_intake.py --trace video_trace.json --out-lean build/certs/VideoCert.lean --verify-lean --strict
 
 ./build/sound verify build/golden/case1_corroborated.snd --json
 ./build/sound repair build/golden/nixon_diamond.snd

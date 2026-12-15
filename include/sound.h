@@ -788,6 +788,79 @@ void sound_audit_spec(const sound_spec_bundle_t *bundle, sound_spec_audit_t *out
 void sound_hunt_spec_drift(uint64_t seed, sound_spec_bundle_t *bundle_out,
                            sound_spec_audit_t *audit_out);
 
+/* ---- Pillar 7: Spatiotemporal Video-to-Lean Fidelity (VV1-VV5 + Sheaf H^1) ---- */
+
+#define SOUND_VIDEO_MAX_SAMPLES 256U
+#define SOUND_VIDEO_MAX_EDGES   32U
+
+typedef enum {
+    SOUND_VIDEOVIOL_NONE = 0U,
+    SOUND_VIDEOVIOL_KINEMATIC_BREAK = (1U << 0U),
+    SOUND_VIDEOVIOL_PHYSICS_CLIP_DRIFT = (1U << 1U),
+    SOUND_VIDEOVIOL_SHEAF_H1_DRIFT = (1U << 2U),
+    SOUND_VIDEOVIOL_UNGROUNDED_PROPOSER = (1U << 3U),
+    SOUND_VIDEOVIOL_COVERAGE_GAP = (1U << 4U)
+} sound_video_viol_t;
+
+typedef struct {
+    uint32_t frame_idx;
+    uint32_t obj_id;
+    uint32_t template_id;
+    uint32_t reserved;
+    int64_t pos_x;
+    int64_t pos_y;
+    int64_t pos_z;
+    int64_t vel_x;
+    int64_t vel_y;
+    int64_t vel_z;
+    int64_t radius_q16;
+    int64_t iou_q16;
+    int64_t invariant_q16;
+    uint8_t visible_b4;
+    uint8_t pad[7];
+} sound_video_sample_t;
+
+typedef struct {
+    uint32_t src;
+    uint32_t dst;
+    uint8_t shift_z4;
+    uint8_t pad[7];
+    uint64_t drift_weight;
+} sound_video_edge_t;
+
+typedef struct {
+    uint64_t seed;
+    uint32_t num_samples;
+    uint32_t num_edges;
+    uint32_t total_frames;
+    uint32_t covered_frames;
+    int64_t v_max_q16;
+    int64_t a_max_q16;
+    int64_t eps_q16;
+    int64_t inv_tol_q16;
+    int64_t min_iou_q16;
+    uint8_t escape_hatch;
+    uint8_t pad[7];
+    sound_video_sample_t samples[SOUND_VIDEO_MAX_SAMPLES];
+    sound_video_edge_t edges[SOUND_VIDEO_MAX_EDGES];
+} sound_video_bundle_t;
+
+typedef struct {
+    uint32_t certified;
+    uint32_t viol_flags;
+    uint32_t num_transitions;
+    uint32_t num_violating_transitions;
+    uint32_t num_collisions;
+    uint32_t num_ungrounded;
+    uint32_t sheaf_h1_obstructed;
+    uint32_t num_obstructed_edges;
+    uint64_t worst_drift;
+    uint64_t merkle;
+} sound_video_audit_t;
+
+void sound_audit_video(const sound_video_bundle_t *bundle, sound_video_audit_t *out);
+void sound_video_project_to_spec(const sound_video_bundle_t *vb, sound_spec_bundle_t *sb);
+
 #ifdef __cplusplus
 }
 #endif
