@@ -432,6 +432,161 @@ class VideoFidelityTests(unittest.TestCase):
             self.assertEqual(d_t["verdict"], "VETOED", d_t)
             self.assertTrue(d_t["viol_flags"] & VIOL_KINEMATIC_BREAK, d_t)
 
+    def test_04_real_kermit_open_scene_video_to_lean(self) -> None:
+        if not BLOOM_BIN.is_file():
+            self.skipTest(f"BLOOM CLI not built at {BLOOM_BIN}")
+        kermit_mp4 = WORKSPACE_ROOT.parent / "Kermit Falling Off The Roof (UNEDITED CLIP).mp4"
+        if not kermit_mp4.is_file():
+            self.skipTest(f"External test clip absent: {kermit_mp4}")
+
+        with tempfile.TemporaryDirectory(prefix="sound_vid_kermit_") as td:
+            td_p = Path(td)
+            cert_p = td_p / "KermitSceneCert.lean"
+            audit_p = td_p / "kermit_audit.json"
+            rec_p = td_p / "kermit_receipt.md"
+
+            rc, out, err, data = _run_intake_cli(
+                [
+                    "--analyze-video",
+                    str(kermit_mp4),
+                    "--bloom-bin",
+                    str(BLOOM_BIN),
+                    "--out-lean",
+                    str(cert_p),
+                    "--out-receipt",
+                    str(rec_p),
+                    "--verify-lean",
+                    "--strict",
+                ],
+                audit_p,
+            )
+            self.assertEqual(rc, 0, f"Kermit open-scene analyze failed: {out}\n{err}\n{data}")
+            self.assertEqual(data["verdict"], "CERTIFIED", data)
+            self.assertTrue(data["lean_verified"], data)
+            sa = data["scene_analysis"]
+            self.assertIsNotNone(sa, data)
+            self.assertLess(sa["elapsed_ms"], 3700.0, sa)
+            for req_env in ("skyOpen", "urbanFacade", "groundSurface"):
+                self.assertIn(req_env, sa["environments_seen"], sa)
+            for req_beh in ("freeFall", "impactCollision", "restOnGround"):
+                self.assertIn(req_beh, sa["behaviors_seen"], sa)
+            for req_pol in ("clearDropZone", "detourAvoidHazard"):
+                self.assertIn(req_pol, sa["policies_emitted"], sa)
+
+            cert_txt = cert_p.read_text(encoding="utf-8")
+            self.assertIn("scene_policy_verified", cert_txt)
+            self.assertIn("observed_free_fall", cert_txt)
+            self.assertIn("observed_impact_collision", cert_txt)
+            self.assertNotIn("sorry", cert_txt)
+            self.assertNotIn("native_decide", cert_txt)
+
+            auditor_bin = shutil.which("auditor") or str(Path.home() / ".local" / "bin" / "auditor")
+            if Path(auditor_bin).is_file():
+                scan_dir = td_p / "lean_pkg"
+                scan_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(cert_p, scan_dir / "KermitSceneCert.lean")
+                ap = subprocess.run(
+                    [auditor_bin, "scan", "-C", str(scan_dir), "--spec-only", "--strict"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(ap.returncode, 0, f"auditor scan failed: {ap.stdout}\n{ap.stderr}")
+
+    def test_05_road_hazard_detour_and_calm_scene_generalization(self) -> None:
+        if not BLOOM_BIN.is_file() or not shutil.which("ffmpeg"):
+            self.skipTest("Requires BLOOM CLI and ffmpeg")
+
+        def write_raw_mp4(out_mp4: Path, frames_rgb: list[bytes], w: int = 160, h: int = 120) -> None:
+            cmd = [
+                "ffmpeg", "-y", "-v", "error",
+                "-f", "rawvideo", "-pix_fmt", "rgb24",
+                "-s", f"{w}x{h}", "-r", "30", "-i", "-",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out_mp4),
+            ]
+            proc = subprocess.run(cmd, input=b"".join(frames_rgb), capture_output=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="ignore"))
+
+        w, h = 160, 120
+        with tempfile.TemporaryDirectory(prefix="sound_vid_gen_") as td:
+            td_p = Path(td)
+
+            # A) Road approaching hazard -> crash stop -> must recommend detourAvoidHazard
+            road_frames: list[bytes] = []
+            for fi in range(36):
+                row_buf = bytearray(w * h * 3)
+                # Static road corridor: dim upper band, brighter asphalt below
+                for y in range(h):
+                    base = (55, 58, 64) if y < h // 2 else (130, 134, 140)
+                    for x in range(w):
+                        p = (y * w + x) * 3
+                        row_buf[p] = base[0]
+                        row_buf[p + 1] = base[1]
+                        row_buf[p + 2] = base[2]
+                # Rapidly looming bright-red vehicle hazard over frames 0..23, then stopped crash 24..35
+                half = 6 + (fi * 2 if fi < 22 else 44)
+                cx, cy = w // 2, h // 2 + 8
+                for y in range(max(0, cy - half), min(h, cy + half)):
+                    for x in range(max(0, cx - half), min(w, cx + half)):
+                        p = (y * w + x) * 3
+                        row_buf[p] = 225
+                        row_buf[p + 1] = 45
+                        row_buf[p + 2] = 45
+                road_frames.append(bytes(row_buf))
+
+            road_mp4 = td_p / "road_hazard.mp4"
+            write_raw_mp4(road_mp4, road_frames, w, h)
+            rc_r, out_r, err_r, d_r = _run_intake_cli(
+                [
+                    "--analyze-video", str(road_mp4),
+                    "--bloom-bin", str(BLOOM_BIN),
+                    "--out-lean", str(td_p / "RoadCert.lean"),
+                    "--verify-lean",
+                    "--strict",
+                ],
+                td_p / "road_audit.json",
+            )
+            self.assertEqual(rc_r, 0, f"road analyze failed: {out_r}\n{err_r}\n{d_r}")
+            self.assertEqual(d_r["verdict"], "CERTIFIED", d_r)
+            self.assertTrue(d_r["lean_verified"], d_r)
+            sa_r = d_r["scene_analysis"]
+            self.assertIn("approachingHazard", sa_r["behaviors_seen"], sa_r)
+            self.assertIn("detourAvoidHazard", sa_r["policies_emitted"], sa_r)
+
+            # B) Calm static indoor scene -> zero critical hazard alerts
+            calm_frames: list[bytes] = []
+            calm_img = bytearray(w * h * 3)
+            for y in range(h):
+                for x in range(w):
+                    p = (y * w + x) * 3
+                    calm_img[p] = 85
+                    calm_img[p + 1] = 90
+                    calm_img[p + 2] = 95
+            for y in range(44, 76):
+                for x in range(64, 96):
+                    p = (y * w + x) * 3
+                    calm_img[p] = 160
+                    calm_img[p + 1] = 120
+                    calm_img[p + 2] = 90
+            calm_frames = [bytes(calm_img) for _ in range(18)]
+            calm_mp4 = td_p / "calm.mp4"
+            write_raw_mp4(calm_mp4, calm_frames, w, h)
+            rc_c, out_c, err_c, d_c = _run_intake_cli(
+                [
+                    "--analyze-video", str(calm_mp4),
+                    "--bloom-bin", str(BLOOM_BIN),
+                    "--out-lean", str(td_p / "CalmCert.lean"),
+                    "--verify-lean",
+                    "--strict",
+                ],
+                td_p / "calm_audit.json",
+            )
+            self.assertEqual(rc_c, 0, f"calm analyze failed: {out_c}\n{err_c}\n{d_c}")
+            self.assertEqual(d_c["verdict"], "CERTIFIED", d_c)
+            self.assertTrue(d_c["lean_verified"], d_c)
+            sa_c = d_c["scene_analysis"]
+            self.assertEqual(sa_c["recommended_action"], "proceed", sa_c)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

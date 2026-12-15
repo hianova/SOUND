@@ -401,4 +401,86 @@ theorem video_fidelity_constructive_separation :
     auditVideo corruptedOcclusionBundle = .vetoed := by
   decide
 
+/-! ## Section 6: Open-Scene Environment, Behavior & Reactive Policy Semantics -/
+
+inductive EnvKind where
+  | skyOpen
+  | urbanFacade
+  | groundSurface
+  | roadCorridor
+  | indoorStatic
+  deriving Repr, DecidableEq, Inhabited
+
+inductive BehaviorKind where
+  | staticPerched
+  | freeFall
+  | cruisingMotion
+  | approachingHazard
+  | impactCollision
+  | restOnGround
+  deriving Repr, DecidableEq, Inhabited
+
+inductive PolicyAction where
+  | proceed
+  | monitorElevated
+  | clearDropZone
+  | detourAvoidHazard
+  deriving Repr, DecidableEq, Inhabited
+
+structure SceneFrameObs where
+  frameIdx   : Nat
+  env        : EnvKind
+  behavior   : BehaviorKind
+  bgVyQ16    : Int := 0
+  worldVyQ16 : Int := 0
+  areaQ16    : Int := 0
+  audioRmsQ16 : Int := 0
+  deriving Repr, DecidableEq, Inhabited
+
+def derivePolicyAction (obs : SceneFrameObs) : PolicyAction :=
+  match obs.behavior with
+  | .freeFall          => .clearDropZone
+  | .approachingHazard => .detourAvoidHazard
+  | .impactCollision   => .detourAvoidHazard
+  | .staticPerched     => if obs.env == .skyOpen then .monitorElevated else .proceed
+  | _                  => .proceed
+
+def isProtectiveAction (a : PolicyAction) : Bool :=
+  a == .clearDropZone || a == .detourAvoidHazard
+
+def isCriticalHazard (b : BehaviorKind) : Bool :=
+  b == .freeFall || b == .approachingHazard || b == .impactCollision
+
+def sceneHasBehavior (frames : List SceneFrameObs) (b : BehaviorKind) : Bool :=
+  frames.any (fun f => f.behavior == b)
+
+def sceneHasEnv (frames : List SceneFrameObs) (e : EnvKind) : Bool :=
+  frames.any (fun f => f.env == e)
+
+def scenePolicySound (frames : List SceneFrameObs) : Bool :=
+  frames.all (fun f => !isCriticalHazard f.behavior || isProtectiveAction (derivePolicyAction f))
+
+theorem freefall_forces_clear_drop_zone (obs : SceneFrameObs)
+    (hFall : obs.behavior = .freeFall) :
+    derivePolicyAction obs = .clearDropZone := by
+  simp [derivePolicyAction, hFall]
+
+theorem impact_forces_detour_avoid_hazard (obs : SceneFrameObs)
+    (hImp : obs.behavior = .impactCollision) :
+    derivePolicyAction obs = .detourAvoidHazard := by
+  simp [derivePolicyAction, hImp]
+
+theorem approaching_hazard_forces_detour (obs : SceneFrameObs)
+    (hApp : obs.behavior = .approachingHazard) :
+    derivePolicyAction obs = .detourAvoidHazard := by
+  simp [derivePolicyAction, hApp]
+
+theorem derivePolicyAction_always_mitigates_critical_hazards (frames : List SceneFrameObs) :
+    scenePolicySound frames = true := by
+  unfold scenePolicySound
+  rw [List.all_eq_true]
+  intro f _
+  cases hb : f.behavior <;>
+  simp [isCriticalHazard, isProtectiveAction, derivePolicyAction, hb]
+
 end Sound.VideoFidelity

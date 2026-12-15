@@ -264,6 +264,7 @@ def verify_lean_cert(
     lean_path: Path,
     sound_root: Path = ROOT,
     module_name: str = "VideoCert",
+    theorem_name: str = "video_cert_verdict",
 ) -> Tuple[bool, str]:
     """Compile VideoCert.lean and run leanchecker + axiom check (0 sorryAx, 0 ofReduceBool)."""
     lean_bin = shutil.which("lean") or str(Path.home() / ".elan" / "bin" / "lean")
@@ -303,7 +304,7 @@ def verify_lean_cert(
 
         ax_in = (
             f"import {module_name}\n"
-            f"#print axioms {module_name}.video_cert_verdict\n"
+            f"#print axioms {module_name}.{theorem_name}\n"
         )
         ax_proc = subprocess.run(
             [lean_bin, "--stdin"],
@@ -324,6 +325,7 @@ def verify_lean_cert(
 def run_video_intake(
     trace_path: Optional[Path] = None,
     video_path: Optional[Path] = None,
+    analyze_video_path: Optional[Path] = None,
     scene_path: Optional[Path] = None,
     proposer_json_path: Optional[Path] = None,
     nl_spec_path: Optional[Path] = None,
@@ -335,15 +337,51 @@ def run_video_intake(
     verify_lean: bool = False,
     width: int = 320,
     height: int = 240,
-    max_frames: int = 30,
+    max_frames: int = 0,
     iou_thresh: float = 0.18,
 ) -> dict:
     with tempfile.TemporaryDirectory(prefix="sound_video_intake_") as td:
         td_p = Path(td)
-        if video_path is not None:
+        scene_analysis: Optional[dict] = None
+        cert_target = out_lean if out_lean is not None else (td_p / "VideoCert.lean")
+        mod_name = cert_target.stem
+        cert_theorem = "video_cert_verdict"
+
+        if analyze_video_path is not None:
+            an_json = td_p / "bloom_analysis.json"
+            an_trace = td_p / "bloom_analyzed_trace.json"
+            mf = max_frames if max_frames > 0 else 256
+            cert_target.parent.mkdir(parents=True, exist_ok=True)
+            a_cmd = [
+                str(bloom_bin),
+                "analyze",
+                str(analyze_video_path),
+                "--out-json",
+                str(an_json),
+                "--out-trace",
+                str(an_trace),
+                "--out-lean",
+                str(cert_target),
+                "--module",
+                mod_name,
+                "--max-frames",
+                str(mf),
+            ]
+            a_proc = subprocess.run(a_cmd, capture_output=True, text=True, check=False)
+            if a_proc.returncode != 0 or not an_trace.is_file() or not cert_target.is_file():
+                raise RuntimeError(
+                    f"bloom analyze failed (rc={a_proc.returncode}): {a_proc.stderr}\n{a_proc.stdout}"
+                )
+            trace = json.loads(an_trace.read_text(encoding="utf-8"))
+            if an_json.is_file():
+                an_full = json.loads(an_json.read_text(encoding="utf-8"))
+                scene_analysis = {k: v for k, v in an_full.items() if k != "frames"}
+            cert_theorem = "scene_policy_verified"
+        elif video_path is not None:
             if scene_path is None:
                 raise ValueError("--scene is required when --video is provided")
             tracked_json = td_p / "bloom_tracked.json"
+            mf = max_frames if max_frames > 0 else 30
             b_cmd = [
                 str(bloom_bin),
                 "track",
@@ -357,7 +395,7 @@ def run_video_intake(
                 "--height",
                 str(height),
                 "--max-frames",
-                str(max_frames),
+                str(mf),
                 "--iou-thresh",
                 f"{iou_thresh:.4f}",
             ]
@@ -370,7 +408,7 @@ def run_video_intake(
         elif trace_path is not None:
             trace = json.loads(trace_path.read_text(encoding="utf-8"))
         else:
-            raise ValueError("Provide either --trace or (--video and --scene)")
+            raise ValueError("Provide --trace, --analyze-video, or (--video and --scene)")
 
         proposer = (
             json.loads(proposer_json_path.read_text(encoding="utf-8"))
@@ -403,14 +441,15 @@ def run_video_intake(
         is_cert = bool(audit_res.get("certified", False))
         lean_verified = False
         lean_msg = "not_requested"
-        cert_target = out_lean if out_lean is not None else (td_p / "VideoCert.lean")
-        mod_name = cert_target.stem
-        lean_src = render_video_cert_lean(merged, expected_certified=is_cert, module_name=mod_name)
-        cert_target.parent.mkdir(parents=True, exist_ok=True)
-        cert_target.write_text(lean_src, encoding="utf-8")
+        if analyze_video_path is None:
+            lean_src = render_video_cert_lean(merged, expected_certified=is_cert, module_name=mod_name)
+            cert_target.parent.mkdir(parents=True, exist_ok=True)
+            cert_target.write_text(lean_src, encoding="utf-8")
 
         if verify_lean:
-            lean_verified, lean_msg = verify_lean_cert(cert_target, sound_root=ROOT, module_name=mod_name)
+            lean_verified, lean_msg = verify_lean_cert(
+                cert_target, sound_root=ROOT, module_name=mod_name, theorem_name=cert_theorem
+            )
             if not lean_verified:
                 raise RuntimeError(f"Lean certificate verification failed: {lean_msg}")
 
@@ -439,6 +478,7 @@ def run_video_intake(
             "lean_cert_path": str(out_lean) if out_lean else None,
             "lean_verified": lean_verified,
             "lean_status": lean_msg,
+            "scene_analysis": scene_analysis,
             "nl_spec_audit": nl_res,
         }
         if out_json is not None:
@@ -465,7 +505,8 @@ def main() -> int:
         description="SOUND Fail-Closed Video-to-Lean Formal Verification Gate"
     )
     ap.add_argument("--trace", type=Path, default=None, help="Input canonical video_trace JSON")
-    ap.add_argument("--video", type=Path, default=None, help="Input video file (.mp4)")
+    ap.add_argument("--video", type=Path, default=None, help="Input video file (.mp4) with --scene")
+    ap.add_argument("--analyze-video", type=Path, default=None, help="Input open-scene video file (.mp4) via bloom analyze")
     ap.add_argument("--scene", type=Path, default=None, help="BLOOM .bscene.json template file for --video")
     ap.add_argument("--proposer-json", type=Path, default=None, help="Optional untrusted proposer tracks JSON")
     ap.add_argument("--nl-spec", type=Path, default=None, help="Optional natural-language video claim spec (.txt)")
@@ -477,7 +518,7 @@ def main() -> int:
     ap.add_argument("--bloom-bin", type=Path, default=DEFAULT_BLOOM_BIN)
     ap.add_argument("--width", type=int, default=320)
     ap.add_argument("--height", type=int, default=240)
-    ap.add_argument("--max-frames", type=int, default=30)
+    ap.add_argument("--max-frames", type=int, default=0)
     ap.add_argument("--iou-thresh", type=float, default=0.18)
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if verdict is VETOED")
     args = ap.parse_args()
@@ -485,6 +526,7 @@ def main() -> int:
     res = run_video_intake(
         trace_path=args.trace,
         video_path=args.video,
+        analyze_video_path=args.analyze_video,
         scene_path=args.scene,
         proposer_json_path=args.proposer_json,
         nl_spec_path=args.nl_spec,

@@ -139,7 +139,7 @@ $(BUILD)/sound_axioms.checked: $(SOUND_THEORY_CHECKS)
 	@if grep -qiE '\bsorry\b' Sound/Bilattice.lean Sound/Sheaf.lean Sound/Hohfeld.lean Sound/Linguistics.lean Sound/Contract.lean Sound/KochenSpeckerCert.lean Sound/SpecFidelity.lean Sound/VideoFidelity.lean Sound/Theory.lean; then \
 		echo "ERROR: sorry found in Sound theory modules"; exit 1; \
 	fi
-	@python3 -c 'import pathlib, re; mods=[("Sound.Bilattice","Sound/Bilattice.lean"),("Sound.Sheaf","Sound/Sheaf.lean"),("Sound.Hohfeld","Sound/Hohfeld.lean"),("Sound.Linguistics","Sound/Linguistics.lean"),("Sound.Contract","Sound/Contract.lean"),("Sound.KochenSpeckerCert","Sound/KochenSpeckerCert.lean"),("Sound.SpecFidelity","Sound/SpecFidelity.lean"),("Sound.VideoFidelity","Sound/VideoFidelity.lean")]; thms=[f"#print axioms {m}.{n}" for m,p in mods for n in re.findall(r"^theorem\s+(\S+)", pathlib.Path(p).read_text(encoding="utf-8"), re.M)]; assert len(thms)==171, f"Expected 171 theorems, got {len(thms)}"; pathlib.Path("$(BUILD)/sound_axioms.in").write_text("import Sound.Theory\n" + "\n".join(thms) + "\n", encoding="utf-8")'
+	@python3 -c 'import pathlib, re; mods=[("Sound.Bilattice","Sound/Bilattice.lean"),("Sound.Sheaf","Sound/Sheaf.lean"),("Sound.Hohfeld","Sound/Hohfeld.lean"),("Sound.Linguistics","Sound/Linguistics.lean"),("Sound.Contract","Sound/Contract.lean"),("Sound.KochenSpeckerCert","Sound/KochenSpeckerCert.lean"),("Sound.SpecFidelity","Sound/SpecFidelity.lean"),("Sound.VideoFidelity","Sound/VideoFidelity.lean")]; thms=[f"#print axioms {m}.{n}" for m,p in mods for n in re.findall(r"^theorem\s+(\S+)", pathlib.Path(p).read_text(encoding="utf-8"), re.M)]; assert len(thms)==175, f"Expected 175 theorems, got {len(thms)}"; pathlib.Path("$(BUILD)/sound_axioms.in").write_text("import Sound.Theory\n" + "\n".join(thms) + "\n", encoding="utf-8")'
 	@LEAN_PATH=$(BUILD)/lean $(LEAN) --stdin < $(BUILD)/sound_axioms.in > $(BUILD)/sound_axioms.txt
 	@if grep -q 'sorryAx' $(BUILD)/sound_axioms.txt; then echo "ERROR: sorryAx detected"; exit 1; fi
 	@if grep -q 'Lean\.ofReduceBool' $(BUILD)/sound_axioms.txt; then echo "ERROR: Lean.ofReduceBool detected"; exit 1; fi
@@ -155,7 +155,7 @@ $(BUILD)/sound_schema.checked: $(BUILD)/sound_schema_abi.h $(BUILD)/golden/golde
 	@touch $@
 
 fast-lean: $(BUILD)/sound_axioms.checked $(BUILD)/sound_schema.checked
-	@echo "[Gate 0+1 Incremental] PASS (Sound.Theory 171 theorems + Sound schema, 0 sorryAx, 0 ofReduceBool)"
+	@echo "[Gate 0+1 Incremental] PASS (Sound.Theory 175 theorems + Sound schema, 0 sorryAx, 0 ofReduceBool)"
 
 gate0-lean-theory: $(BUILD)/lean/Sound/Theory.olean
 	@echo "[Gate 0] Checking 7 pure-theory pillars via leanchecker and axiom audit..."
@@ -163,11 +163,11 @@ gate0-lean-theory: $(BUILD)/lean/Sound/Theory.olean
 		echo "ERROR: sorry found in Sound theory modules"; exit 1; \
 	fi
 	@printf '%s\n' $(patsubst %,Sound.%,$(SOUND_THEORY_MODS)) | xargs -P $(JOBS) -I {} sh -c 'LEAN_PATH="$(BUILD)/lean" "$(LEANCHECKER)" "$$1" || exit 255' _ {}
-	@python3 -c 'import pathlib, re; mods=[("Sound.Bilattice","Sound/Bilattice.lean"),("Sound.Sheaf","Sound/Sheaf.lean"),("Sound.Hohfeld","Sound/Hohfeld.lean"),("Sound.Linguistics","Sound/Linguistics.lean"),("Sound.Contract","Sound/Contract.lean"),("Sound.KochenSpeckerCert","Sound/KochenSpeckerCert.lean"),("Sound.SpecFidelity","Sound/SpecFidelity.lean"),("Sound.VideoFidelity","Sound/VideoFidelity.lean")]; thms=[f"#print axioms {m}.{n}" for m,p in mods for n in re.findall(r"^theorem\s+(\S+)", pathlib.Path(p).read_text(encoding="utf-8"), re.M)]; assert len(thms)==171, f"Expected 171 theorems, got {len(thms)}"; pathlib.Path("$(BUILD)/sound_axioms.in").write_text("import Sound.Theory\n" + "\n".join(thms) + "\n", encoding="utf-8")'
+	@python3 -c 'import pathlib, re; mods=[("Sound.Bilattice","Sound/Bilattice.lean"),("Sound.Sheaf","Sound/Sheaf.lean"),("Sound.Hohfeld","Sound/Hohfeld.lean"),("Sound.Linguistics","Sound/Linguistics.lean"),("Sound.Contract","Sound/Contract.lean"),("Sound.KochenSpeckerCert","Sound/KochenSpeckerCert.lean"),("Sound.SpecFidelity","Sound/SpecFidelity.lean"),("Sound.VideoFidelity","Sound/VideoFidelity.lean")]; thms=[f"#print axioms {m}.{n}" for m,p in mods for n in re.findall(r"^theorem\s+(\S+)", pathlib.Path(p).read_text(encoding="utf-8"), re.M)]; assert len(thms)==175, f"Expected 175 theorems, got {len(thms)}"; pathlib.Path("$(BUILD)/sound_axioms.in").write_text("import Sound.Theory\n" + "\n".join(thms) + "\n", encoding="utf-8")'
 	@LEAN_PATH=$(BUILD)/lean $(LEAN) --stdin < $(BUILD)/sound_axioms.in > $(BUILD)/sound_axioms.txt
 	@if grep -q 'sorryAx' $(BUILD)/sound_axioms.txt; then echo "ERROR: sorryAx detected"; exit 1; fi
 	@if grep -q 'Lean\.ofReduceBool' $(BUILD)/sound_axioms.txt; then echo "ERROR: Lean.ofReduceBool detected"; exit 1; fi
-	@echo "[Gate 0] PASS (Sound.Theory 171 theorems, 0 sorryAx, 0 ofReduceBool)"
+	@echo "[Gate 0] PASS (Sound.Theory 175 theorems, 0 sorryAx, 0 ofReduceBool)"
 
 gate1-lean-schema: $(BUILD)/sound_schema_abi.h $(BUILD)/golden/golden_manifest.json
 	@echo "[Gate 1] Auditing Sound.lean pure schema config, golden fixtures, and ABI header..."
