@@ -861,6 +861,84 @@ typedef struct {
 void sound_audit_video(const sound_video_bundle_t *bundle, sound_video_audit_t *out);
 void sound_video_project_to_spec(const sound_video_bundle_t *vb, sound_spec_bundle_t *sb);
 
+/* ---- Pillar 7b: Proof-Once MDL-Distilled Open-Scene Witness ---- */
+
+#define SOUND_SCENE_MAX_EVENTS 64U
+
+typedef enum {
+    SOUND_ENV_SKY_OPEN = 0U,
+    SOUND_ENV_URBAN_FACADE = 1U,
+    SOUND_ENV_GROUND_SURFACE = 2U,
+    SOUND_ENV_ROAD_CORRIDOR = 3U,
+    SOUND_ENV_INDOOR_STATIC = 4U
+} sound_env_kind_t;
+
+typedef enum {
+    SOUND_BEH_STATIC_PERCHED = 0U,
+    SOUND_BEH_FREE_FALL = 1U,
+    SOUND_BEH_CRUISING_MOTION = 2U,
+    SOUND_BEH_APPROACHING_HAZARD = 3U,
+    SOUND_BEH_IMPACT_COLLISION = 4U,
+    SOUND_BEH_REST_ON_GROUND = 5U
+} sound_behavior_kind_t;
+
+typedef enum {
+    SOUND_POL_PROCEED = 0U,
+    SOUND_POL_MONITOR_ELEVATED = 1U,
+    SOUND_POL_CLEAR_DROP_ZONE = 2U,
+    SOUND_POL_DETOUR_AVOID_HAZARD = 3U
+} sound_policy_action_t;
+
+typedef enum {
+    SOUND_SCENEV_NONE = 0U,
+    SOUND_SCENEV_UNKNOWN_ENV = (1U << 0U),
+    SOUND_SCENEV_UNKNOWN_BEHAVIOR = (1U << 1U),
+    SOUND_SCENEV_UNMITIGATED_HAZARD = (1U << 2U),
+    SOUND_SCENEV_NOVEL_MDL_RESIDUAL = (1U << 3U),
+    SOUND_SCENEV_EMPTY_SPEC = (1U << 4U)
+} sound_scene_viol_t;
+
+typedef struct {
+    uint32_t start_idx;
+    uint32_t end_idx;
+    uint32_t count;
+    uint8_t env_id;
+    uint8_t behavior_id;
+    uint8_t proposed_action;
+    uint8_t has_proposed_action;
+    int64_t peak_signal_q16;
+    int64_t peak_aux_q16;
+} sound_scene_event_t;
+
+typedef struct {
+    uint32_t raw_samples;
+    uint32_t num_events;
+    uint32_t novel_residual;
+    uint32_t reserved;
+    int64_t mdl_gain_bits_q12;
+    uint64_t residual_bits_q12;
+    uint64_t spec_merkle;
+    sound_scene_event_t events[SOUND_SCENE_MAX_EVENTS];
+} sound_scene_spec_t;
+
+typedef struct {
+    uint32_t certified;
+    uint32_t theorem_covered;
+    uint32_t needs_lean_compile;
+    uint32_t viol_flags;
+    uint32_t num_events;
+    uint32_t env_mask;
+    uint32_t behavior_mask;
+    uint32_t policy_mask;
+    uint8_t dominant_hazard;
+    uint8_t recommended_action;
+    uint8_t pad[6];
+    uint64_t witness_merkle;
+} sound_scene_witness_t;
+
+uint8_t sound_derive_policy_action(uint8_t env_id, uint8_t behavior_id);
+void sound_audit_scene_spec(const sound_scene_spec_t *spec, sound_scene_witness_t *out);
+
 #ifdef __cplusplus
 }
 #endif

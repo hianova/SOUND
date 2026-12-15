@@ -3820,3 +3820,140 @@ void sound_video_project_to_spec(const sound_video_bundle_t *vb, sound_spec_bund
         sb->edges[i].drift_weight = vb->edges[i].drift_weight;
     }
 }
+
+static uint32_t sound_behavior_priority(uint8_t beh_id) {
+    switch (beh_id) {
+    case (uint8_t)SOUND_BEH_IMPACT_COLLISION:
+        return UINT32_C(6);
+    case (uint8_t)SOUND_BEH_APPROACHING_HAZARD:
+        return UINT32_C(5);
+    case (uint8_t)SOUND_BEH_FREE_FALL:
+        return UINT32_C(4);
+    case (uint8_t)SOUND_BEH_CRUISING_MOTION:
+        return UINT32_C(3);
+    case (uint8_t)SOUND_BEH_STATIC_PERCHED:
+        return UINT32_C(2);
+    case (uint8_t)SOUND_BEH_REST_ON_GROUND:
+        return UINT32_C(1);
+    default:
+        return UINT32_C(0);
+    }
+}
+
+static uint32_t sound_policy_priority(uint8_t act_id) {
+    switch (act_id) {
+    case (uint8_t)SOUND_POL_DETOUR_AVOID_HAZARD:
+        return UINT32_C(4);
+    case (uint8_t)SOUND_POL_CLEAR_DROP_ZONE:
+        return UINT32_C(3);
+    case (uint8_t)SOUND_POL_MONITOR_ELEVATED:
+        return UINT32_C(2);
+    case (uint8_t)SOUND_POL_PROCEED:
+        return UINT32_C(1);
+    default:
+        return UINT32_C(0);
+    }
+}
+
+uint8_t sound_derive_policy_action(uint8_t env_id, uint8_t behavior_id) {
+    switch (behavior_id) {
+    case (uint8_t)SOUND_BEH_FREE_FALL:
+        return (uint8_t)SOUND_POL_CLEAR_DROP_ZONE;
+    case (uint8_t)SOUND_BEH_APPROACHING_HAZARD:
+    case (uint8_t)SOUND_BEH_IMPACT_COLLISION:
+        return (uint8_t)SOUND_POL_DETOUR_AVOID_HAZARD;
+    case (uint8_t)SOUND_BEH_STATIC_PERCHED:
+        return (env_id == (uint8_t)SOUND_ENV_SKY_OPEN) ? (uint8_t)SOUND_POL_MONITOR_ELEVATED
+                                                       : (uint8_t)SOUND_POL_PROCEED;
+    default:
+        return (uint8_t)SOUND_POL_PROCEED;
+    }
+}
+
+void sound_audit_scene_spec(const sound_scene_spec_t *spec, sound_scene_witness_t *out) {
+    if (out == NULL) {
+        return;
+    }
+    sound_zero_bytes(out, sizeof(*out));
+    if (spec == NULL || spec->num_events == UINT32_C(0)) {
+        out->viol_flags = (uint32_t)SOUND_SCENEV_EMPTY_SPEC;
+        out->needs_lean_compile = UINT32_C(1);
+        return;
+    }
+
+    uint32_t n = spec->num_events;
+    if (n > SOUND_SCENE_MAX_EVENTS) {
+        n = SOUND_SCENE_MAX_EVENTS;
+    }
+    out->num_events = n;
+
+    uint32_t viol = UINT32_C(0);
+    if (spec->novel_residual != UINT32_C(0)) {
+        viol |= (uint32_t)SOUND_SCENEV_NOVEL_MDL_RESIDUAL;
+    }
+
+    uint32_t dom_prio = UINT32_C(0);
+    uint8_t dom_beh = (uint8_t)SOUND_BEH_STATIC_PERCHED;
+    uint32_t act_prio = UINT32_C(0);
+    uint8_t rec_act = (uint8_t)SOUND_POL_PROCEED;
+
+    for (uint32_t i = UINT32_C(0); i < n; i++) {
+        const sound_scene_event_t *ev = &spec->events[i];
+        bool env_ok = (ev->env_id <= (uint8_t)SOUND_ENV_INDOOR_STATIC);
+        bool beh_ok = (ev->behavior_id <= (uint8_t)SOUND_BEH_REST_ON_GROUND);
+        if (!env_ok) {
+            viol |= (uint32_t)SOUND_SCENEV_UNKNOWN_ENV;
+        } else {
+            out->env_mask |= (UINT32_C(1) << ev->env_id);
+        }
+        if (!beh_ok) {
+            viol |= (uint32_t)SOUND_SCENEV_UNKNOWN_BEHAVIOR;
+        } else {
+            out->behavior_mask |= (UINT32_C(1) << ev->behavior_id);
+            uint32_t bp = sound_behavior_priority(ev->behavior_id);
+            if (bp > dom_prio) {
+                dom_prio = bp;
+                dom_beh = ev->behavior_id;
+            }
+        }
+
+        uint8_t derived_act = sound_derive_policy_action(ev->env_id, ev->behavior_id);
+        if (derived_act <= (uint8_t)SOUND_POL_DETOUR_AVOID_HAZARD) {
+            out->policy_mask |= (UINT32_C(1) << derived_act);
+            uint32_t ap = sound_policy_priority(derived_act);
+            if (ap > act_prio) {
+                act_prio = ap;
+                rec_act = derived_act;
+            }
+        }
+
+        bool is_crit = (ev->behavior_id == (uint8_t)SOUND_BEH_FREE_FALL ||
+                        ev->behavior_id == (uint8_t)SOUND_BEH_APPROACHING_HAZARD ||
+                        ev->behavior_id == (uint8_t)SOUND_BEH_IMPACT_COLLISION);
+        if (ev->has_proposed_action != UINT8_C(0) && is_crit) {
+            bool prop_prot = (ev->proposed_action == (uint8_t)SOUND_POL_CLEAR_DROP_ZONE ||
+                              ev->proposed_action == (uint8_t)SOUND_POL_DETOUR_AVOID_HAZARD);
+            if (!prop_prot) {
+                viol |= (uint32_t)SOUND_SCENEV_UNMITIGATED_HAZARD;
+            }
+        }
+    }
+
+    out->viol_flags = viol;
+    out->dominant_hazard = dom_beh;
+    out->recommended_action = rec_act;
+    out->theorem_covered = (viol == UINT32_C(0)) ? UINT32_C(1) : UINT32_C(0);
+    out->needs_lean_compile = (out->theorem_covered == UINT32_C(0)) ? UINT32_C(1) : UINT32_C(0);
+    out->certified = out->theorem_covered;
+
+    uint64_t mh = SOUND_FNV1A_OFFSET;
+    mh = sound_fnv1a_u64(mh, spec->spec_merkle);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->certified);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->theorem_covered);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->env_mask);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->behavior_mask);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->policy_mask);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->dominant_hazard);
+    mh = sound_fnv1a_u64(mh, (uint64_t)out->recommended_action);
+    out->witness_merkle = mh;
+}

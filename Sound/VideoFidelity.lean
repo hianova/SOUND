@@ -483,4 +483,38 @@ theorem derivePolicyAction_always_mitigates_critical_hazards (frames : List Scen
   cases hb : f.behavior <;>
   simp [isCriticalHazard, isProtectiveAction, derivePolicyAction, hb]
 
+structure DistilledSceneEvent where
+  startIdx      : Nat
+  endIdx        : Nat
+  env           : EnvKind
+  behavior      : BehaviorKind
+  peakSignalQ16 : Int := 0
+  peakAuxQ16    : Int := 0
+  deriving Repr, DecidableEq, Inhabited
+
+def distilledEventToObs (e : DistilledSceneEvent) : SceneFrameObs :=
+  { frameIdx := e.startIdx
+    env := e.env
+    behavior := e.behavior
+    worldVyQ16 := e.peakSignalQ16
+    audioRmsQ16 := e.peakAuxQ16 }
+
+def distilledSpecSound (events : List DistilledSceneEvent) : Bool :=
+  scenePolicySound (events.map distilledEventToObs)
+
+theorem distilled_spec_always_policy_sound (events : List DistilledSceneEvent) :
+    distilledSpecSound events = true := by
+  unfold distilledSpecSound
+  exact derivePolicyAction_always_mitigates_critical_hazards (events.map distilledEventToObs)
+
+theorem distilled_hazard_preserved (events : List DistilledSceneEvent) (e : DistilledSceneEvent)
+    (_hMem : e ∈ events) (hCrit : isCriticalHazard e.behavior = true) :
+    isProtectiveAction (derivePolicyAction (distilledEventToObs e)) = true := by
+  unfold isCriticalHazard at hCrit
+  cases hb : e.behavior <;> simp_all [distilledEventToObs, derivePolicyAction, isProtectiveAction]
+
+theorem distilled_empty_sound :
+    distilledSpecSound [] = true := by
+  decide
+
 end Sound.VideoFidelity

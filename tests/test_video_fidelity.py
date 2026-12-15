@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -21,6 +22,7 @@ WORKSPACE_ROOT = SOUND_ROOT.parent
 TOOLS_DIR = SOUND_ROOT / "tools"
 SOUND_BIN = SOUND_ROOT / "build" / "sound"
 BLOOM_BIN = WORKSPACE_ROOT / "BLOOM" / "build" / "bloom"
+INFO_BIN = WORKSPACE_ROOT / "INFO" / "build" / "info"
 INTAKE_SCRIPT = TOOLS_DIR / "sound_video_intake.py"
 
 VIOL_KINEMATIC_BREAK = 1 << 0
@@ -586,6 +588,67 @@ class VideoFidelityTests(unittest.TestCase):
             self.assertTrue(d_c["lean_verified"], d_c)
             sa_c = d_c["scene_analysis"]
             self.assertEqual(sa_c["recommended_action"], "proceed", sa_c)
+
+    def test_06_dual_track_mdl_proof_once_and_novel_escalation(self) -> None:
+        if not BLOOM_BIN.is_file() or not INFO_BIN.is_file():
+            self.skipTest("Requires BLOOM and INFO CLIs")
+        kermit_mp4 = WORKSPACE_ROOT.parent / "Kermit Falling Off The Roof (UNEDITED CLIP).mp4"
+        if not kermit_mp4.is_file():
+            self.skipTest(f"External test clip absent: {kermit_mp4}")
+
+        with tempfile.TemporaryDirectory(prefix="sound_vid_dual_") as td:
+            td_p = Path(td)
+            t0 = time.monotonic()
+            rc, out, err, data = _run_intake_cli(
+                [
+                    "--analyze-video", str(kermit_mp4),
+                    "--bloom-bin", str(BLOOM_BIN),
+                    "--info-bin", str(INFO_BIN),
+                    "--lean-mode", "auto",
+                    "--out-lean", str(td_p / "FastSceneCert.lean"),
+                    "--out-receipt", str(td_p / "fast_receipt.md"),
+                    "--strict",
+                ],
+                td_p / "fast_audit.json",
+            )
+            dt_ms = (time.monotonic() - t0) * 1000.0
+            self.assertEqual(rc, 0, f"dual-track auto failed: {out}\n{err}\n{data}")
+            self.assertEqual(data["verdict"], "CERTIFIED", data)
+            self.assertTrue(data["lean_verified"], data)
+            self.assertEqual(data["lean_status"], "proof_once_covered_by_Sound.VideoFidelity", data)
+            self.assertLess(dt_ms, 1500.0, f"Fast path too slow: {dt_ms:.1f} ms")
+
+            ms = data["mdl_spec"]
+            sw = data["scene_witness"]
+            self.assertIsNotNone(ms, data)
+            self.assertIsNotNone(sw, data)
+            self.assertLess(ms["num_events"], ms["raw_samples"], ms)
+            self.assertGreater(ms["mdl_gain_bits"], 0.0, ms)
+            self.assertTrue(sw["theorem_covered"], sw)
+            self.assertFalse(sw["needs_lean_compile"], sw)
+            self.assertEqual(sw["recommended_action"], "detourAvoidHazard", sw)
+
+            cert_txt = (td_p / "FastSceneCert.lean").read_text(encoding="utf-8")
+            self.assertIn("DistilledSceneEvent", cert_txt)
+            self.assertIn("distilled_spec_always_policy_sound", cert_txt)
+
+            # Novel MDL residual must escalate needs_lean_compile=True in sound audit-scene
+            novel_p = td_p / "novel_spec.json"
+            novel_sw_p = td_p / "novel_witness.json"
+            novel_spec = dict(ms)
+            novel_spec["novel_residual"] = True
+            novel_p.write_text(json.dumps(novel_spec), encoding="utf-8")
+            sp = subprocess.run(
+                [str(SOUND_BIN), "audit-scene", str(novel_p), "--out-json", str(novel_sw_p)],
+                cwd=str(SOUND_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(sp.returncode, 0, sp.stderr)
+            nsw = json.loads(novel_sw_p.read_text(encoding="utf-8"))
+            self.assertFalse(nsw["theorem_covered"], nsw)
+            self.assertTrue(nsw["needs_lean_compile"], nsw)
 
 
 if __name__ == "__main__":

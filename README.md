@@ -2,7 +2,7 @@
 
 **Pure Foundational Theory & Ring-0 Pure-GPR Epistemic, Cohomological, Normative & Linguistic Discovery Engine**
 
-`SOUND v3.0.0` unifies non-monotonic argumentation, discrete sheaf cohomology, complete Hohfeldian legal algebra, formal linguistics, asymmetric contract informed-consent verification, universal AI specification fidelity, and spatiotemporal Video-to-Lean verification on top of `FLOW` (`Flow.Core`, `Flow.Schema`, `Flow.Morphism`, `"FIR1"` wire IR) across seven formally verified pillars (`175` Lean 4 theorems, `0 sorryAx`, `0 Lean.ofReduceBool`):
+`SOUND v3.0.0` unifies non-monotonic argumentation, discrete sheaf cohomology, complete Hohfeldian legal algebra, formal linguistics, asymmetric contract informed-consent verification, universal AI specification fidelity, and spatiotemporal Video-to-Lean verification on top of `FLOW` (`Flow.Core`, `Flow.Schema`, `Flow.Morphism`, `"FIR1"` wire IR) across seven formally verified pillars (`178` Lean 4 theorems, `0 sorryAx`, `0 Lean.ofReduceBool`):
 
 1. **Non-Monotonic Bilattice Logic (`Sound.Bilattice`, `classify-bilattice`, `paradox-min`)**:
    - Belnap 4-valued bilattice $B_4 = (\{\bot, \mathbf{F}, \mathbf{T}, \top\}, \le_t, \le_k)$ with exact Klein-$V_4$ involution symmetry (`¬`, conflict flip `c`), interlaced De Morgan distributivity, alternating-fixpoint operator $\Gamma^2$ (`I*`, `P*`), tag-stratified Hume No-Go firewall (`Is -> Ought` / `Ought -> Is`), evidential leaf quarantine, and bounded SipHash-protected admission guard.
@@ -74,10 +74,11 @@ Run standalone classifiers, hunts, and arena verification:
 ./build/sound hunt spec-drift     --seed 0x534F554E445F5036 --out-json build/certs/spec_drift.json
 ./build/sound audit-spec spec_bundle.json --out-json build/certs/spec_audit.json --out-receipt build/certs/spec_receipt.md
 ./build/sound audit-video video_trace.json --out-json build/certs/video_audit.json --out-receipt build/certs/video_receipt.md
+./build/sound audit-scene distilled_spec.json --out-json build/certs/scene_witness.json --out-receipt build/certs/scene_receipt.md
 python3 tools/sound_contract_intake.py --raw-text benchmarks/contracts/elder_policy_raw_zh.txt --proposer-json benchmarks/contracts/elder_policy_proposer_downplaying.json --out-receipt build/certs/intake_receipt.md [--summary-text summary.txt]
 python3 tools/sound_spec_intake.py --nl-spec benchmarks/specs/faithful_spec.txt --lean-file benchmarks/specs/faithful_spec.lean --out-receipt build/certs/spec_intake_receipt.md --strict
 python3 tools/sound_video_intake.py --trace video_trace.json --out-lean build/certs/VideoCert.lean --verify-lean --strict
-python3 tools/sound_video_intake.py --analyze-video clip.mp4 --out-lean build/certs/SceneCert.lean --verify-lean --strict
+python3 tools/sound_video_intake.py --analyze-video clip.mp4 --lean-mode auto --out-json build/certs/scene_intake.json --strict
 
 ./build/sound verify build/golden/case1_corroborated.snd --json
 ./build/sound repair build/golden/nixon_diamond.snd

@@ -2341,4 +2341,130 @@ static inline bool sound_cert_emit_video_receipt(const sound_video_bundle_t *bun
     return (err == 0) && (cls == 0);
 }
 
+static inline const char *sound_cert_env_name(uint8_t env_id) {
+    switch (env_id) {
+    case (uint8_t)SOUND_ENV_SKY_OPEN:
+        return "skyOpen";
+    case (uint8_t)SOUND_ENV_URBAN_FACADE:
+        return "urbanFacade";
+    case (uint8_t)SOUND_ENV_GROUND_SURFACE:
+        return "groundSurface";
+    case (uint8_t)SOUND_ENV_ROAD_CORRIDOR:
+        return "roadCorridor";
+    case (uint8_t)SOUND_ENV_INDOOR_STATIC:
+        return "indoorStatic";
+    default:
+        return "unknown";
+    }
+}
+
+static inline const char *sound_cert_beh_name(uint8_t beh_id) {
+    switch (beh_id) {
+    case (uint8_t)SOUND_BEH_STATIC_PERCHED:
+        return "staticPerched";
+    case (uint8_t)SOUND_BEH_FREE_FALL:
+        return "freeFall";
+    case (uint8_t)SOUND_BEH_CRUISING_MOTION:
+        return "cruisingMotion";
+    case (uint8_t)SOUND_BEH_APPROACHING_HAZARD:
+        return "approachingHazard";
+    case (uint8_t)SOUND_BEH_IMPACT_COLLISION:
+        return "impactCollision";
+    case (uint8_t)SOUND_BEH_REST_ON_GROUND:
+        return "restOnGround";
+    default:
+        return "unknown";
+    }
+}
+
+static inline const char *sound_cert_policy_name(uint8_t act_id) {
+    switch (act_id) {
+    case (uint8_t)SOUND_POL_PROCEED:
+        return "proceed";
+    case (uint8_t)SOUND_POL_MONITOR_ELEVATED:
+        return "monitorElevated";
+    case (uint8_t)SOUND_POL_CLEAR_DROP_ZONE:
+        return "clearDropZone";
+    case (uint8_t)SOUND_POL_DETOUR_AVOID_HAZARD:
+        return "detourAvoidHazard";
+    default:
+        return "unknown";
+    }
+}
+
+static inline bool sound_cert_emit_scene_json(const sound_scene_spec_t *spec,
+                                              const sound_scene_witness_t *w, double elapsed_us,
+                                              const char *path) {
+    if (spec == NULL || w == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    fprintf(fp,
+            "{\n"
+            "  \"verdict\": \"%s\",\n"
+            "  \"certified\": %s,\n"
+            "  \"theorem_covered\": %s,\n"
+            "  \"needs_lean_compile\": %s,\n"
+            "  \"viol_flags\": %u,\n"
+            "  \"raw_samples\": %u,\n"
+            "  \"num_events\": %u,\n"
+            "  \"env_mask\": %u,\n"
+            "  \"behavior_mask\": %u,\n"
+            "  \"policy_mask\": %u,\n"
+            "  \"dominant_hazard\": \"%s\",\n"
+            "  \"recommended_action\": \"%s\",\n"
+            "  \"mdl_gain_bits_q12\": %lld,\n"
+            "  \"residual_bits_q12\": %llu,\n"
+            "  \"spec_merkle\": \"0x%016llx\",\n"
+            "  \"witness_merkle\": \"0x%016llx\",\n"
+            "  \"elapsed_us\": %.2f\n"
+            "}\n",
+            (w->certified != UINT32_C(0)) ? "CERTIFIED" : "NEEDS_LEAN",
+            (w->certified != UINT32_C(0)) ? "true" : "false",
+            (w->theorem_covered != UINT32_C(0)) ? "true" : "false",
+            (w->needs_lean_compile != UINT32_C(0)) ? "true" : "false", (unsigned)w->viol_flags,
+            (unsigned)spec->raw_samples, (unsigned)w->num_events, (unsigned)w->env_mask,
+            (unsigned)w->behavior_mask, (unsigned)w->policy_mask,
+            sound_cert_beh_name(w->dominant_hazard), sound_cert_policy_name(w->recommended_action),
+            (long long)spec->mdl_gain_bits_q12, (unsigned long long)spec->residual_bits_q12,
+            (unsigned long long)spec->spec_merkle, (unsigned long long)w->witness_merkle,
+            elapsed_us);
+    int err = ferror(fp);
+    int cls = fclose(fp);
+    return (err == 0) && (cls == 0);
+}
+
+static inline bool sound_cert_emit_scene_receipt(const sound_scene_spec_t *spec,
+                                                 const sound_scene_witness_t *w, double elapsed_us,
+                                                 const char *path) {
+    if (spec == NULL || w == NULL || path == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) {
+        return false;
+    }
+    fprintf(fp, "# SOUND Proof-Once MDL Scene Witness Receipt\n\n");
+    fprintf(
+        fp,
+        "- **Verdict**: `%s` (`theorem_covered=%s`, `needs_lean_compile=%s`, `elapsed_us=%.2f`)\n",
+        (w->certified != UINT32_C(0)) ? "CERTIFIED — PROOF-ONCE COVERED"
+                                      : "ESCALATE — LEAN COMPILE",
+        (w->theorem_covered != UINT32_C(0)) ? "true" : "false",
+        (w->needs_lean_compile != UINT32_C(0)) ? "true" : "false", elapsed_us);
+    fprintf(
+        fp,
+        "- **MDL Compression**: `%u samples -> %u events` (`spec_merkle=0x%016llx`, `witness_merkle=0x%016llx`)\n",
+        (unsigned)spec->raw_samples, (unsigned)w->num_events, (unsigned long long)spec->spec_merkle,
+        (unsigned long long)w->witness_merkle);
+    fprintf(fp, "- **Dominant Hazard**: `%s` -> **Recommended Action**: `%s`\n",
+            sound_cert_beh_name(w->dominant_hazard), sound_cert_policy_name(w->recommended_action));
+    int err = ferror(fp);
+    int cls = fclose(fp);
+    return (err == 0) && (cls == 0);
+}
+
 #endif /* SOUND_CERT_H */

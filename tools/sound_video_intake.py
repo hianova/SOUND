@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = ROOT.parent
 DEFAULT_SOUND_BIN = ROOT / "build" / "sound"
 DEFAULT_BLOOM_BIN = WORKSPACE_ROOT / "BLOOM" / "build" / "bloom"
+DEFAULT_INFO_BIN = WORKSPACE_ROOT / "INFO" / "build" / "info"
 
 VIDEO_VIOL_NAMES: Tuple[Tuple[int, str], ...] = (
     (1 << 0, "VV1_KINEMATIC_BREAK"),
@@ -260,6 +261,98 @@ def render_video_cert_lean(
     return "\n".join(body)
 
 
+def render_distilled_scene_cert_lean(
+    mdl_spec: dict,
+    module_name: str = "SceneCert",
+) -> str:
+    """Emit a compact O(1) Lean 4 certificate over INFO MDL-distilled scene events."""
+    events = list(mdl_spec.get("events", []))
+
+    def fmt_int(x: int) -> str:
+        return f"({x})" if x < 0 else str(x)
+
+    ev_lines: List[str] = []
+    envs_seen = set()
+    behs_seen = set()
+    for ev in events:
+        env = str(ev.get("env", "indoorStatic"))
+        beh = str(ev.get("behavior", "staticPerched"))
+        envs_seen.add(env)
+        behs_seen.add(beh)
+        ev_lines.append(
+            "      { "
+            f"startIdx := {max(0, int(ev.get('start_idx', 0)))}, "
+            f"endIdx := {max(0, int(ev.get('end_idx', 0)))}, "
+            f"env := .{env}, "
+            f"behavior := .{beh}, "
+            f"peakSignalQ16 := {fmt_int(int(ev.get('peak_signal_q16', 0)))}, "
+            f"peakAuxQ16 := {fmt_int(int(ev.get('peak_aux_q16', 0)))} "
+            "}"
+        )
+
+    ev_block = ",\n".join(ev_lines)
+    body = [
+        "/-",
+        f"  {module_name} — Machine-Generated MDL-Distilled Open-Scene Certificate",
+        "  Verified by Sound.VideoFidelity.distilled_spec_always_policy_sound (complete proof).",
+        "-/",
+        "import Sound.VideoFidelity",
+        "",
+        f"namespace {module_name}",
+        "",
+        "open Sound.VideoFidelity",
+        "",
+        "def sceneEvents : List DistilledSceneEvent :=",
+        "  [" + (("\n" + ev_block + "\n  ") if ev_lines else "") + "]",
+        "",
+        "theorem distilled_scene_policy_verified :",
+        "    distilledSpecSound sceneEvents = true :=",
+        "  distilled_spec_always_policy_sound sceneEvents",
+        "",
+        "theorem scene_policy_verified (frameIdx : Nat) :",
+        "    scenePolicySound (sceneEvents.map distilledEventToObs) = true := by",
+        "  have _ := frameIdx",
+        "  exact derivePolicyAction_always_mitigates_critical_hazards (sceneEvents.map distilledEventToObs)",
+        "",
+    ]
+
+    beh_theorems = (
+        ("freeFall", "observed_free_fall"),
+        ("approachingHazard", "observed_approaching_hazard"),
+        ("impactCollision", "observed_impact_collision"),
+    )
+    for beh_name, thm_name in beh_theorems:
+        if beh_name in behs_seen:
+            body.extend(
+                [
+                    f"theorem {thm_name} :",
+                    f"    sceneHasBehavior (sceneEvents.map distilledEventToObs) .{beh_name} = true := by",
+                    "  decide",
+                    "",
+                ]
+            )
+
+    env_theorems = (
+        ("skyOpen", "observed_env_sky_open"),
+        ("urbanFacade", "observed_env_urban_facade"),
+        ("groundSurface", "observed_env_ground_surface"),
+        ("roadCorridor", "observed_env_road_corridor"),
+    )
+    for env_name, thm_name in env_theorems:
+        if env_name in envs_seen:
+            body.extend(
+                [
+                    f"theorem {thm_name} :",
+                    f"    sceneHasEnv (sceneEvents.map distilledEventToObs) .{env_name} = true := by",
+                    "  decide",
+                    "",
+                ]
+            )
+
+    body.append(f"end {module_name}\n")
+    return "\n".join(body)
+
+
 def verify_lean_cert(
     lean_path: Path,
     sound_root: Path = ROOT,
@@ -331,10 +424,12 @@ def run_video_intake(
     nl_spec_path: Optional[Path] = None,
     sound_bin: Path = DEFAULT_SOUND_BIN,
     bloom_bin: Path = DEFAULT_BLOOM_BIN,
+    info_bin: Path = DEFAULT_INFO_BIN,
     out_lean: Optional[Path] = None,
     out_json: Optional[Path] = None,
     out_receipt: Optional[Path] = None,
     verify_lean: bool = False,
+    lean_mode: str = "auto",
     width: int = 320,
     height: int = 240,
     max_frames: int = 0,
@@ -343,6 +438,8 @@ def run_video_intake(
     with tempfile.TemporaryDirectory(prefix="sound_video_intake_") as td:
         td_p = Path(td)
         scene_analysis: Optional[dict] = None
+        mdl_spec: Optional[dict] = None
+        scene_witness: Optional[dict] = None
         cert_target = out_lean if out_lean is not None else (td_p / "VideoCert.lean")
         mod_name = cert_target.stem
         cert_theorem = "video_cert_verdict"
@@ -350,8 +447,9 @@ def run_video_intake(
         if analyze_video_path is not None:
             an_json = td_p / "bloom_analysis.json"
             an_trace = td_p / "bloom_analyzed_trace.json"
+            mdl_spec_p = td_p / "mdl_spec.json"
+            scene_witness_p = td_p / "scene_witness.json"
             mf = max_frames if max_frames > 0 else 256
-            cert_target.parent.mkdir(parents=True, exist_ok=True)
             a_cmd = [
                 str(bloom_bin),
                 "analyze",
@@ -360,23 +458,46 @@ def run_video_intake(
                 str(an_json),
                 "--out-trace",
                 str(an_trace),
-                "--out-lean",
-                str(cert_target),
-                "--module",
-                mod_name,
                 "--max-frames",
                 str(mf),
             ]
             a_proc = subprocess.run(a_cmd, capture_output=True, text=True, check=False)
-            if a_proc.returncode != 0 or not an_trace.is_file() or not cert_target.is_file():
+            if a_proc.returncode != 0 or not an_trace.is_file() or not an_json.is_file():
                 raise RuntimeError(
                     f"bloom analyze failed (rc={a_proc.returncode}): {a_proc.stderr}\n{a_proc.stdout}"
                 )
             trace = json.loads(an_trace.read_text(encoding="utf-8"))
-            if an_json.is_file():
-                an_full = json.loads(an_json.read_text(encoding="utf-8"))
-                scene_analysis = {k: v for k, v in an_full.items() if k != "frames"}
-            cert_theorem = "scene_policy_verified"
+            an_full = json.loads(an_json.read_text(encoding="utf-8"))
+            scene_analysis = {k: v for k, v in an_full.items() if k != "frames"}
+
+            i_cmd = [
+                str(info_bin),
+                "distill-spec",
+                str(an_json),
+                "--out-json",
+                str(mdl_spec_p),
+            ]
+            i_proc = subprocess.run(i_cmd, capture_output=True, text=True, check=False)
+            if i_proc.returncode != 0 or not mdl_spec_p.is_file():
+                raise RuntimeError(
+                    f"info distill-spec failed (rc={i_proc.returncode}): {i_proc.stderr}\n{i_proc.stdout}"
+                )
+            mdl_spec = json.loads(mdl_spec_p.read_text(encoding="utf-8"))
+
+            s_cmd = [
+                str(sound_bin),
+                "audit-scene",
+                str(mdl_spec_p),
+                "--out-json",
+                str(scene_witness_p),
+            ]
+            s_proc = subprocess.run(s_cmd, cwd=str(ROOT), capture_output=True, text=True, check=False)
+            if s_proc.returncode != 0 or not scene_witness_p.is_file():
+                raise RuntimeError(
+                    f"sound audit-scene failed (rc={s_proc.returncode}): {s_proc.stderr}\n{s_proc.stdout}"
+                )
+            scene_witness = json.loads(scene_witness_p.read_text(encoding="utf-8"))
+            cert_theorem = "distilled_scene_policy_verified"
         elif video_path is not None:
             if scene_path is None:
                 raise ValueError("--scene is required when --video is provided")
@@ -441,22 +562,46 @@ def run_video_intake(
         is_cert = bool(audit_res.get("certified", False))
         lean_verified = False
         lean_msg = "not_requested"
-        if analyze_video_path is None:
+        eff_mode = "always" if verify_lean else lean_mode
+        if analyze_video_path is not None and mdl_spec is not None and scene_witness is not None:
+            should_compile = eff_mode == "always" or (
+                eff_mode == "auto" and bool(scene_witness.get("needs_lean_compile", False))
+            )
+            if out_lean is not None or should_compile:
+                lean_src = render_distilled_scene_cert_lean(mdl_spec, module_name=mod_name)
+                cert_target.parent.mkdir(parents=True, exist_ok=True)
+                cert_target.write_text(lean_src, encoding="utf-8")
+            if should_compile:
+                lean_verified, lean_msg = verify_lean_cert(
+                    cert_target, sound_root=ROOT, module_name=mod_name, theorem_name=cert_theorem
+                )
+                if not lean_verified:
+                    raise RuntimeError(f"Lean certificate verification failed: {lean_msg}")
+            elif eff_mode == "auto" and bool(scene_witness.get("theorem_covered", False)):
+                lean_verified = True
+                lean_msg = "proof_once_covered_by_Sound.VideoFidelity"
+            else:
+                lean_msg = "skipped_never"
+        else:
             lean_src = render_video_cert_lean(merged, expected_certified=is_cert, module_name=mod_name)
             cert_target.parent.mkdir(parents=True, exist_ok=True)
             cert_target.write_text(lean_src, encoding="utf-8")
-
-        if verify_lean:
-            lean_verified, lean_msg = verify_lean_cert(
-                cert_target, sound_root=ROOT, module_name=mod_name, theorem_name=cert_theorem
-            )
-            if not lean_verified:
-                raise RuntimeError(f"Lean certificate verification failed: {lean_msg}")
+            if eff_mode == "always":
+                lean_verified, lean_msg = verify_lean_cert(
+                    cert_target, sound_root=ROOT, module_name=mod_name, theorem_name=cert_theorem
+                )
+                if not lean_verified:
+                    raise RuntimeError(f"Lean certificate verification failed: {lean_msg}")
 
         nl_res: Optional[dict] = None
         if nl_spec_path is not None:
             sys.path.insert(0, str(ROOT / "tools"))
             import sound_spec_intake as ssi
+
+            if not cert_target.is_file() and mdl_spec is not None:
+                lean_src = render_distilled_scene_cert_lean(mdl_spec, module_name=mod_name)
+                cert_target.parent.mkdir(parents=True, exist_ok=True)
+                cert_target.write_text(lean_src, encoding="utf-8")
 
             nl_res = ssi.run_spec_intake(
                 nl_spec_path,
@@ -465,7 +610,12 @@ def run_video_intake(
                 profile="mathlib",
             )
 
-        verdict = "CERTIFIED" if (is_cert and (nl_res is None or nl_res.get("verdict") == "CERTIFIED")) else "VETOED"
+        scene_ok = scene_witness is None or bool(scene_witness.get("certified", False)) or lean_verified
+        verdict = (
+            "CERTIFIED"
+            if (is_cert and scene_ok and (nl_res is None or nl_res.get("verdict") == "CERTIFIED"))
+            else "VETOED"
+        )
         trace_sha256 = hashlib.sha256(merged_p.read_bytes()).hexdigest()
 
         combined = {
@@ -479,6 +629,8 @@ def run_video_intake(
             "lean_verified": lean_verified,
             "lean_status": lean_msg,
             "scene_analysis": scene_analysis,
+            "mdl_spec": mdl_spec,
+            "scene_witness": scene_witness,
             "nl_spec_audit": nl_res,
         }
         if out_json is not None:
@@ -490,6 +642,13 @@ def run_video_intake(
                 f"\n- **Trace SHA-256**: `{trace_sha256}`",
                 f"- **Lean 4 Certificate**: `{lean_msg}`",
             ]
+            if mdl_spec is not None and scene_witness is not None:
+                extra.append(
+                    f"- **INFO MDL Distillation**: `{mdl_spec.get('raw_samples')} samples -> "
+                    f"{mdl_spec.get('num_events')} events` (`gain={mdl_spec.get('mdl_gain_bits')} bits`, "
+                    f"`novel={mdl_spec.get('novel_residual')}`, `covered={scene_witness.get('theorem_covered')}`, "
+                    f"`audit_us={scene_witness.get('elapsed_us')}`)"
+                )
             if merge_notes:
                 extra.append(f"- **Proposer Merge Notes**: `{', '.join(merge_notes)}`")
             if nl_res is not None:
@@ -514,8 +673,11 @@ def main() -> int:
     ap.add_argument("--out-json", type=Path, default=None, help="Output combined audit JSON")
     ap.add_argument("--out-receipt", type=Path, default=None, help="Output Markdown receipt")
     ap.add_argument("--verify-lean", action="store_true", help="Compile generated .lean and run leanchecker")
+    ap.add_argument("--lean-mode", choices=("auto", "always", "never"), default="auto",
+                    help="Dual-track Lean mode (auto: Proof-Once us witness on covered specs; always: compile .lean; never: skip compile)")
     ap.add_argument("--sound-bin", type=Path, default=DEFAULT_SOUND_BIN)
     ap.add_argument("--bloom-bin", type=Path, default=DEFAULT_BLOOM_BIN)
+    ap.add_argument("--info-bin", type=Path, default=DEFAULT_INFO_BIN)
     ap.add_argument("--width", type=int, default=320)
     ap.add_argument("--height", type=int, default=240)
     ap.add_argument("--max-frames", type=int, default=0)
@@ -532,10 +694,12 @@ def main() -> int:
         nl_spec_path=args.nl_spec,
         sound_bin=args.sound_bin,
         bloom_bin=args.bloom_bin,
+        info_bin=args.info_bin,
         out_lean=args.out_lean,
         out_json=args.out_json,
         out_receipt=args.out_receipt,
         verify_lean=args.verify_lean,
+        lean_mode=args.lean_mode,
         width=args.width,
         height=args.height,
         max_frames=args.max_frames,
